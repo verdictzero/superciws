@@ -6,7 +6,11 @@ Survivors style, and loot kills of advanced units through a slot machine.
 
 Built with **Godot 4.5** (GL Compatibility renderer). Renders 3D at 512x384 (4:3) with a chunky 256x192 HUD, then a post shader quantises
 everything to a 128-colour SNES-style palette with palette-aware 4x4 Bayer dithering and
-applies an LCD sub-pixel mask in screen pixels. Lit objects use a toon shader with a
+by default runs the picture through a CRT (ported from verdictzero/super-mb's four
+passes: composite-video signal with colour bleed, dot crawl and light RF noise, phosphor
+afterglow, halation blur, and a curved tube with beam scanlines, an aperture-grille mask,
+convergence error, glare and a degauss wobble when a credit goes in). C switches to the
+original LCD sub-pixel mask. Lit objects use a toon shader with a
 vertical colour gradient (dark at the base, bright at the top) and ink outlines, so shading,
 gradients, fog and the sunset sky all break into ordered-dither patterns.
 
@@ -17,6 +21,7 @@ gradients, fog and the sunset sky all break into ordered-dither patterns.
 | Traverse (left / right)      | Left/Right, A/D / mouse X         | Left stick / D-pad |
 | Button 1: confirm, hold=beam | Space / Enter / Z / Ctrl / LMB    | A / Start          |
 | Button 2: missile salvo      | X / Shift / Alt / RMB             | B / X              |
+| CRT / LCD look               | C                                 |                    |
 | Fullscreen                   | F11                               |                    |
 | Quit (exported build)        | Esc                               |                    |
 
@@ -127,9 +132,9 @@ godot --headless --path . --export-release "Android" build/android/superciws.apk
 ```
 
 Debug launch flags (after `--`): `--autostart`, `--fast-forward=120`, `--autoaim`, `--touch`, `--mounts=1..3`,
-`--state=levelup|slot|scores|continue|nameentry|destroyed`.
+`--state=levelup|slot|scores|continue|nameentry|destroyed`, `--nocrt`.
 
 ## Credits
 
-Explosion sprites from `verdictzero/galvarius`. Models and branding by verdictzero.
+Explosion sprites from `verdictzero/galvarius`. CRT shaders from `verdictzero/super-mb`. Models and branding by verdictzero.
 Font: Press Start 2P (CodeMan38), under the SIL Open Font License, see `assets/fonts/`.

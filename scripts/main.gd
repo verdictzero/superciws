@@ -14,6 +14,16 @@ var state: int = State.TITLE
 var view: SubViewport
 var screen: ColorRect
 var screen_mat: ShaderMaterial
+# CRT post effect (ported from verdictzero/super-mb): palette pass -> composite signal ->
+# phosphor afterglow -> halation blur -> curved tube. C toggles it against the LCD look.
+var crt_on := true
+var crt_rect: ColorRect
+var crt_passes: Array[SubViewport] = []
+var pal_mat: ShaderMaterial
+var mat_signal: ShaderMaterial
+var mat_tube: ShaderMaterial
+var crt_frame := 0.0
+var degauss := 0.0
 var world: World
 var turret: Turret                 # main mount: camera + player input
 var wings: Array[Turret] = []      # LINKED MOUNT wing guns, shown as the upgrade levels up
@@ -106,6 +116,8 @@ func _apply_debug_args() -> void:
 			while Game.mount_count() < clampi(int(a.get_slice("=", 1)), 1, 3):
 				Game.grant("linked")
 			_refresh_mounts()
+		elif a == "--nocrt":
+			set_crt(false)
 		elif a == "--autoaim":
 			debug_autoaim = true
 		elif a == "--touch":
@@ -205,6 +217,53 @@ func _build_scene() -> void:
 	add_child(lut_view)
 	screen_mat.set_shader_parameter("lut_tex", lut_view.get_texture())
 
+	# CRT chain. The palette pass is the same retro shader at native res without the LCD
+	# stripes, so the tube sees exactly the dithered palette picture.
+	var low := Vector2i(VIEW_W, VIEW_H)
+	var pp := _crt_pass(low, "res://shaders/retro.gdshader", false)
+	pal_mat = pp[1]
+	pal_mat.set_shader_parameter("palette", pal)
+	pal_mat.set_shader_parameter("palette_size", Palette.COLORS.size())
+	pal_mat.set_shader_parameter("low_res", Vector2(low))
+	pal_mat.set_shader_parameter("screen_tex", view.get_texture())
+	pal_mat.set_shader_parameter("lut_tex", lut_view.get_texture())
+	pal_mat.set_shader_parameter("game_rect", Vector4(0, 0, 1, 1))
+	pal_mat.set_shader_parameter("mask_strength", 0.0)
+	pal_mat.set_shader_parameter("row_gap", 0.0)
+	pal_mat.set_shader_parameter("gain", 1.0)
+	var sig := _crt_pass(low, "res://shaders/crt_signal.gdshader", false)
+	mat_signal = sig[1]
+	mat_signal.set_shader_parameter("u_src", pp[0].get_texture())
+	mat_signal.set_shader_parameter("u_res", Vector2(low))
+	mat_signal.set_shader_parameter("u_lines", float(VIEW_H / 2))
+	# gentler than super-mb's defaults: 8 px text and a bright desert must stay readable
+	mat_signal.set_shader_parameter("u_rf", 0.12)
+	mat_signal.set_shader_parameter("u_composite", 0.4)
+	var pho := _crt_pass(low, "res://shaders/crt_phosphor.gdshader", true)
+	pho[1].set_shader_parameter("u_cur", sig[0].get_texture())
+	var half := low / 2
+	var bh := _crt_pass(half, "res://shaders/crt_blur.gdshader", false)
+	bh[1].set_shader_parameter("u_tex", pho[0].get_texture())
+	bh[1].set_shader_parameter("u_step", Vector2(2.2 / float(half.x), 0.0))
+	var bv := _crt_pass(half, "res://shaders/crt_blur.gdshader", false)
+	bv[1].set_shader_parameter("u_tex", bh[0].get_texture())
+	bv[1].set_shader_parameter("u_step", Vector2(0.0, 2.2 / float(half.y)))
+	crt_rect = ColorRect.new()
+	crt_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mat_tube = ShaderMaterial.new()
+	mat_tube.shader = load("res://shaders/crt_tube.gdshader")
+	mat_tube.set_shader_parameter("u_tex", pho[0].get_texture())
+	mat_tube.set_shader_parameter("u_bloom", bv[0].get_texture())
+	mat_tube.set_shader_parameter("u_lines", float(VIEW_H / 2))
+	mat_tube.set_shader_parameter("u_curve", 0.45)
+	mat_tube.set_shader_parameter("u_round_corners", true)   # the HUD sits at the edges
+	mat_tube.set_shader_parameter("u_glow", 0.35)
+	mat_tube.set_shader_parameter("u_mask_amt", 0.7)
+	mat_tube.set_shader_parameter("u_scan", 0.6)
+	mat_tube.set_shader_parameter("u_gain", 0.82)
+	crt_rect.material = mat_tube
+	add_child(crt_rect)
+
 	overlay = TouchOverlay.new()
 	overlay.main = self
 	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -212,6 +271,33 @@ func _build_scene() -> void:
 	touch_enabled = DisplayServer.is_touchscreen_available()
 	get_tree().root.size_changed.connect(_layout)
 	_layout()
+
+## One off-screen CRT pass: a viewport holding a full-size rect with the shader on it
+## (super-mb's construction). Feedback passes keep last frame for the phosphor afterglow.
+func _crt_pass(size: Vector2i, shader_path: String, feedback: bool) -> Array:
+	var vp := SubViewport.new()
+	vp.size = size
+	vp.disable_3d = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if feedback:
+		vp.render_target_clear_mode = SubViewport.CLEAR_MODE_NEVER
+	add_child(vp)
+	var rect := ColorRect.new()
+	rect.size = Vector2(size)
+	var mat := ShaderMaterial.new()
+	mat.shader = load(shader_path)
+	rect.material = mat
+	vp.add_child(rect)
+	crt_passes.append(vp)
+	return [vp, mat]
+
+func set_crt(on: bool) -> void:
+	crt_on = on
+	crt_rect.visible = on
+	for vp in crt_passes:
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	if on:
+		degauss = 1.0
 
 ## Fit the 4:3 game inside whatever window shape we have. On touch devices in
 ## portrait (phones, folded foldables) the game sits at the top so the
@@ -233,6 +319,9 @@ func _layout() -> void:
 		pos.y = 0.0
 	game_rect = Rect2(pos, Vector2(w, h))
 	screen_mat.set_shader_parameter("game_rect", Vector4(pos.x / ws.x, pos.y / ws.y, w / ws.x, h / ws.y))
+	crt_rect.position = pos
+	crt_rect.size = Vector2(w, h)
+	mat_tube.set_shader_parameter("u_out", Vector2(w, h))
 	overlay.layout(ws, game_rect, touch_enabled)
 
 ## Window position -> HUD (256x192) coordinates, or (-1,-1) when outside the game.
@@ -283,6 +372,7 @@ func _setup_input() -> void:
 	_action("ui_up", [_key(KEY_W)])
 	_action("ui_down", [_key(KEY_S)])
 	_action("fullscreen", [_key(KEY_F11)])
+	_action("crt", [_key(KEY_C)])
 	_action("quit", [_key(KEY_ESCAPE)])
 
 func _touch_zone(p: Vector2) -> String:
@@ -338,6 +428,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		mouse_delta += event.relative
+	if event.is_action_pressed("crt"):
+		set_crt(not crt_on)
 	if event.is_action_pressed("fullscreen"):
 		var fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -441,6 +533,7 @@ func start_run() -> void:
 	rank = -1
 	invuln = 2.0
 	Sfx.play("coin")
+	degauss = maxf(degauss, 0.8)   # the tube rings as the credit goes in
 	_enter(State.PLAYING)
 
 func show_message(m: String, t: float = 2.0) -> void:
@@ -455,6 +548,14 @@ func _process(delta: float) -> void:
 	damage_flash = max(0.0, damage_flash - delta * 2.5)
 	screen_mat.set_shader_parameter("flash", flash)
 	screen_mat.set_shader_parameter("damage", damage_flash)
+	if crt_on:
+		pal_mat.set_shader_parameter("flash", flash)
+		pal_mat.set_shader_parameter("damage", damage_flash)
+		crt_frame += 1.0
+		degauss = maxf(0.0, degauss - delta * 0.7)
+		mat_signal.set_shader_parameter("u_frame", crt_frame)
+		mat_tube.set_shader_parameter("u_frame", crt_frame)
+		mat_tube.set_shader_parameter("u_degauss", minf(1.0, degauss))
 	if Enemy.pulse_mat:
 		World.set_emission(Enemy.pulse_mat, Palette.c(Palette.ORANGE) * (1.0 + 3.0 * max(0.0, sin(_time * 9.0))))
 	match state:
@@ -904,6 +1005,7 @@ func _start_slot(kind: String) -> void:
 		others.shuffle()
 		symbols = [first, others[0], others[1]]
 	slot = {"kind": kind, "count": count, "rewards": rewards, "t": 0.0, "stops": [1.1, 1.9, 2.7], "symbols": symbols, "done": false, "tick": 0.0, "stopped": 0}
+	hud.reels_node.set_result(symbols, slot["stops"])
 	Sfx.play("crate")
 	_enter(State.SLOT)
 

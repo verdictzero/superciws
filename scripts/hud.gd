@@ -10,7 +10,11 @@ var _time := 0.0
 
 const S := 2.0   # viewport pixels per HUD pixel
 
+var reels_node: SlotReels   # the loot machine's 3D reels
+
 func _ready() -> void:
+	reels_node = SlotReels.new()
+	add_child(reels_node)
 	logo = load("res://assets/textures/logo.png")
 	title_bg = load("res://assets/textures/title_bg.png")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -460,6 +464,7 @@ func _draw_slot() -> void:
 	var s: Dictionary = main.slot
 	var count: int = s["count"]
 	var done: bool = s["done"]
+	var t: float = s["t"]
 	var title := "LOOT CRATE"
 	var tcol := Palette.YELLOW
 	if done and count >= 5:
@@ -468,36 +473,68 @@ func _draw_slot() -> void:
 	elif done and count >= 3:
 		title = "TRIPLE!"
 		tcol = Palette.CYAN
-	ctxt(20, title, tcol, 2)
-	panel(Rect2(40, 36, 176, 52), Palette.LIGHT, Palette.DARK)
-	var ids: Array = Items.all_ids()
-	for i in 3:
-		var x := 128 - 56 + i * 38 - 17
-		var y := 44
-		var spinning: bool = s["t"] < s["stops"][i]
-		panel(Rect2(x, y, 34, 36), Palette.OFFWHITE if not spinning else Palette.SLATE, Palette.NIGHT)
-		var id: String
-		if spinning:
-			id = ids[(int(s["t"] / 0.07) * 7 + i * 3) % ids.size()]
-		else:
-			id = s["symbols"][i]
-		var d := Items.get_def(id)
-		var icon: String = d["icon"] if not d.is_empty() else "+"
-		var col: int = d["color"] if not d.is_empty() else Palette.GREEN
-		var jitter := 0.0
-		if spinning:
-			jitter = float((int(s["t"] * 30.0) % 3) - 1)
-		PixelFont.draw_centered(self, x + 17, y + 8 + jitter, icon, c(col), 4, true)
+	ctxt(22, title, tcol, 2)
+
+	# cabinet, centred: chrome frame, gold trim, chasing marquee bulbs
+	var cab := Rect2(58, 38, 140, 80)
+	panel(cab, Palette.GOLD, Palette.DARK_BROWN)
+	draw_rect(Rect2(cab.position + Vector2(3, 3), cab.size - Vector2(6, 6)), c(Palette.STEEL), false, 1.0)
+	var bulbs := 0
+	var step := 8.0
+	var chase := int(t * 12.0)
+	for i in int(cab.size.x / step):
+		for yy in [cab.position.y + 1.5, cab.end.y - 2.5]:
+			var on := (i + bulbs + chase) % 3 == 0 or done and blink(0.15)
+			draw_rect(Rect2(cab.position.x + 4 + i * step, yy - 0.5, 2, 2), c(Palette.YELLOW if on else Palette.RUST))
+		bulbs += 1
+	for i in int(cab.size.y / step) - 1:
+		for xx in [cab.position.x + 1.5, cab.end.x - 2.5]:
+			var on2 := (i + chase) % 3 == 1 or done and blink(0.15)
+			draw_rect(Rect2(xx - 0.5, cab.position.y + 6 + i * step, 2, 2), c(Palette.YELLOW if on2 else Palette.RUST))
+
+	# reel window: the 3D drums, curved shading, glass and the payline
+	var win := Rect2(80, 48, 96, 60)
+	draw_rect(win.grow(2), c(Palette.BLACK))
+	draw_rect(win, c(Palette.NIGHT))
+	var reels: SlotReels = reels_node
+	reels.pose(t)
+	draw_texture_rect(reels.texture(), win, false)
+	for k in 6:      # drums curve away top and bottom
+		var a := 0.42 * (1.0 - k / 6.0)
+		draw_rect(Rect2(win.position.x, win.position.y + k, win.size.x, 1), Color(0, 0, 0, a))
+		draw_rect(Rect2(win.position.x, win.end.y - 1 - k, win.size.x, 1), Color(0, 0, 0, a))
+	for sx in [-1.0, 1.0]:  # dividers between reels
+		draw_rect(Rect2(128 + sx * 15.75 - 1.5, win.position.y, 3, win.size.y), c(Palette.BLACK))
+		draw_rect(Rect2(128 + sx * 15.75 - 0.5, win.position.y, 1, win.size.y), c(Palette.STEEL))
+	var gl := fmod(t * 0.35, 1.0)    # slow glare sweeping across the glass
+	for row in int(win.size.y):
+		var gx := win.position.x + (gl * 1.6 - 0.3) * win.size.x + row * 0.6
+		if gx > win.position.x and gx + 6 < win.end.x:
+			draw_rect(Rect2(gx, win.position.y + row, 6, 1), Color(1, 1, 1, 0.07))
+	var pay_y := win.position.y + win.size.y * 0.5
+	var pay_col := c(Palette.RED) if not done or blink(0.2) else c(Palette.YELLOW)
+	draw_rect(Rect2(win.position.x, pay_y - 0.5, win.size.x, 1), Color(pay_col, 0.55))
+	for sx in [-1.0, 1.0]:  # payline arrows outside the window
+		var ax: float = 128.0 + sx * 52.0
+		var pts := PackedVector2Array([Vector2(ax, pay_y - 4), Vector2(ax, pay_y + 4), Vector2(ax - sx * 5, pay_y)])
+		draw_colored_polygon(pts, pay_col)
+	# winners light up: every reel on a triple or jackpot, the first reel on a single
+	if done and blink(0.3):
+		var winners := 3 if count >= 3 else 1
+		for i in winners:
+			var cx := 128 + (i - 1) * 31.5
+			draw_rect(Rect2(cx - 13.5, win.position.y - 1, 27, win.size.y + 2), c(Palette.YELLOW), false, 1.0)
+
 	if done:
 		var rewards: Array = s["rewards"]
-		var y := 96
+		var y := 126
 		for i in rewards.size():
 			var r: Dictionary = rewards[i]
 			if r.has("evolve"):
 				var ev: Dictionary = Items.EVOLUTIONS[r["id"]]
 				ctxt(y, "EVOLVED > " + ev["name"], Palette.PINK)
 				y += 8
-				ctxt(y, ev["desc"], Palette.LIGHT_PINK if Palette.COLORS.size() > 61 else Palette.PINK)
+				ctxt(y, ev["desc"], Palette.LIGHT_PINK)
 			elif r["id"] == "repair":
 				ctxt(y, "FULL REPAIR +1000", Palette.GREEN)
 			else:
@@ -505,7 +542,7 @@ func _draw_slot() -> void:
 				ctxt(y, "%s LV %d: %s" % [Items.get_def(r["id"])["name"], lvl, Items.desc_for(r["id"], lvl)], Palette.WHITE)
 			y += 8
 	else:
-		ctxt(100, "SPINNING...", Palette.LIGHT)
+		ctxt(128, "SPINNING...", Palette.LIGHT)
 	_draw_particles()
 
 # --- death / continue / game over ------------------------------------------
