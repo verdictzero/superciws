@@ -4,8 +4,14 @@ extends Node
 
 enum State { TITLE, SCORES, PLAYING, LEVELUP, SLOT, DESTROYED, CONTINUE, GAMEOVER, NAME_ENTRY }
 
-const VIEW_W := 512
-const VIEW_H := 384
+# Low-res render size. Landscape is the original 4:3 512x384; a portrait window (an
+# upright arcade monitor) switches to 384 wide by 512..684 tall to fill it, 3:4 to 9:16.
+# The HUD is always half this, in logical pixels.
+var view_w := 512
+var view_h := 384
+const LANDSCAPE := Vector2i(512, 384)
+const PORTRAIT_W := 384
+const PORTRAIT_MAX_H := 684
 const WING_SPACING := 17.0   # metres between linked CIWS mounts
 const HUD_SCALE := 2
 const ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZ. "
@@ -13,12 +19,18 @@ const ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZ. "
 var state: int = State.TITLE
 var view: SubViewport
 var screen: ColorRect
+# Final picture (filter + CRT) lives on its own layer so it can be turned for a monitor
+# mounted on its side while the PC still outputs landscape: --rotate=90 or --rotate=270.
+var output_layer: CanvasLayer
+var rotate_deg := 0
 var screen_mat: ShaderMaterial
 # CRT post effect (ported from verdictzero/super-mb): palette pass -> composite signal ->
 # phosphor afterglow -> halation blur -> curved tube. C toggles it against the LCD look.
 var crt_on := true
 var crt_rect: ColorRect
 var crt_passes: Array[SubViewport] = []
+var crt_blur_h: Array
+var crt_blur_v: Array
 var pal_mat: ShaderMaterial
 var mat_signal: ShaderMaterial
 var mat_tube: ShaderMaterial
@@ -116,6 +128,9 @@ func _apply_debug_args() -> void:
 			while Game.mount_count() < clampi(int(a.get_slice("=", 1)), 1, 3):
 				Game.grant("linked")
 			_refresh_mounts()
+		elif a.begins_with("--rotate="):
+			rotate_deg = posmod(int(a.get_slice("=", 1)), 360)
+			_layout()
 		elif a == "--nocrt":
 			set_crt(false)
 		elif a == "--autoaim":
@@ -137,7 +152,7 @@ var debug_autoaim := false
 # --- scene -----------------------------------------------------------------
 func _build_scene() -> void:
 	view = SubViewport.new()
-	view.size = Vector2i(VIEW_W, VIEW_H)
+	view.size = Vector2i(view_w, view_h)
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.msaa_3d = Viewport.MSAA_DISABLED
 	view.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -177,16 +192,19 @@ func _build_scene() -> void:
 		lasers.append(lb)
 
 	var layer := CanvasLayer.new()
-	# HUD draws in 256x192 logical pixels at 2x (shapes scaled, fonts on their native grids)
+	# HUD draws in logical pixels (half the render size) at 2x: shapes scaled, fonts on
+	# their native grids
 	view.add_child(layer)
 	hud = Hud.new()
 	hud.main = self
 	hud.process_mode = Node.PROCESS_MODE_ALWAYS
-	hud.size = Vector2(VIEW_W, VIEW_H)
+	hud.size = Vector2(view_w, view_h)
 	layer.add_child(hud)
 
+	output_layer = CanvasLayer.new()
+	output_layer.layer = -1     # under the touch controls, which stay unrotated on layer 0
+	add_child(output_layer)
 	screen = ColorRect.new()
-	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen_mat = ShaderMaterial.new()
 	screen_mat.shader = load("res://shaders/retro.gdshader")
@@ -195,10 +213,10 @@ func _build_scene() -> void:
 		pal.append(Color.BLACK)
 	screen_mat.set_shader_parameter("palette", pal)
 	screen_mat.set_shader_parameter("palette_size", Palette.COLORS.size())
-	screen_mat.set_shader_parameter("low_res", Vector2(VIEW_W, VIEW_H))
+	screen_mat.set_shader_parameter("low_res", Vector2(view_w, view_h))
 	screen_mat.set_shader_parameter("screen_tex", view.get_texture())
 	screen.material = screen_mat
-	add_child(screen)
+	output_layer.add_child(screen)
 
 	# palette lookup table, rendered once on the GPU
 	lut_view = SubViewport.new()
@@ -219,7 +237,7 @@ func _build_scene() -> void:
 
 	# CRT chain. The palette pass is the same retro shader at native res without the LCD
 	# stripes, so the tube sees exactly the dithered palette picture.
-	var low := Vector2i(VIEW_W, VIEW_H)
+	var low := Vector2i(view_w, view_h)
 	var pp := _crt_pass(low, "res://shaders/retro.gdshader", false)
 	pal_mat = pp[1]
 	pal_mat.set_shader_parameter("palette", pal)
@@ -235,17 +253,19 @@ func _build_scene() -> void:
 	mat_signal = sig[1]
 	mat_signal.set_shader_parameter("u_src", pp[0].get_texture())
 	mat_signal.set_shader_parameter("u_res", Vector2(low))
-	mat_signal.set_shader_parameter("u_lines", float(VIEW_H / 2))
+	mat_signal.set_shader_parameter("u_lines", float(view_h / 2))
 	# gentler than super-mb's defaults: 8 px text and a bright desert must stay readable
 	mat_signal.set_shader_parameter("u_rf", 0.12)
 	mat_signal.set_shader_parameter("u_composite", 0.4)
 	var pho := _crt_pass(low, "res://shaders/crt_phosphor.gdshader", true)
 	pho[1].set_shader_parameter("u_cur", sig[0].get_texture())
 	var half := low / 2
-	var bh := _crt_pass(half, "res://shaders/crt_blur.gdshader", false)
+	crt_blur_h = _crt_pass(half, "res://shaders/crt_blur.gdshader", false)
+	var bh := crt_blur_h
 	bh[1].set_shader_parameter("u_tex", pho[0].get_texture())
 	bh[1].set_shader_parameter("u_step", Vector2(2.2 / float(half.x), 0.0))
-	var bv := _crt_pass(half, "res://shaders/crt_blur.gdshader", false)
+	crt_blur_v = _crt_pass(half, "res://shaders/crt_blur.gdshader", false)
+	var bv := crt_blur_v
 	bv[1].set_shader_parameter("u_tex", bh[0].get_texture())
 	bv[1].set_shader_parameter("u_step", Vector2(0.0, 2.2 / float(half.y)))
 	crt_rect = ColorRect.new()
@@ -254,7 +274,7 @@ func _build_scene() -> void:
 	mat_tube.shader = load("res://shaders/crt_tube.gdshader")
 	mat_tube.set_shader_parameter("u_tex", pho[0].get_texture())
 	mat_tube.set_shader_parameter("u_bloom", bv[0].get_texture())
-	mat_tube.set_shader_parameter("u_lines", float(VIEW_H / 2))
+	mat_tube.set_shader_parameter("u_lines", float(view_h / 2))
 	mat_tube.set_shader_parameter("u_curve", 0.45)
 	mat_tube.set_shader_parameter("u_round_corners", true)   # the HUD sits at the edges
 	mat_tube.set_shader_parameter("u_glow", 0.35)
@@ -262,7 +282,7 @@ func _build_scene() -> void:
 	mat_tube.set_shader_parameter("u_scan", 0.6)
 	mat_tube.set_shader_parameter("u_gain", 0.82)
 	crt_rect.material = mat_tube
-	add_child(crt_rect)
+	output_layer.add_child(crt_rect)
 
 	overlay = TouchOverlay.new()
 	overlay.main = self
@@ -289,7 +309,7 @@ func _crt_pass(size: Vector2i, shader_path: String, feedback: bool) -> Array:
 	rect.material = mat
 	vp.add_child(rect)
 	crt_passes.append(vp)
-	return [vp, mat]
+	return [vp, mat, rect]
 
 func set_crt(on: bool) -> void:
 	crt_on = on
@@ -299,21 +319,63 @@ func set_crt(on: bool) -> void:
 	if on:
 		degauss = 1.0
 
-## Fit the 4:3 game inside whatever window shape we have. On touch devices in
-## portrait (phones, folded foldables) the game sits at the top so the
-## controls get the space underneath.
+## Resize the whole picture chain: the game viewport, the HUD and every CRT pass.
+func _apply_view(size: Vector2i) -> void:
+	view_w = size.x
+	view_h = size.y
+	view.size = size
+	hud.size = Vector2(size)
+	screen_mat.set_shader_parameter("low_res", Vector2(size))
+	pal_mat.set_shader_parameter("low_res", Vector2(size))
+	mat_signal.set_shader_parameter("u_res", Vector2(size))
+	mat_signal.set_shader_parameter("u_lines", float(size.y / 2))
+	mat_tube.set_shader_parameter("u_lines", float(size.y / 2))
+	var half := size / 2
+	for i in crt_passes.size():
+		var vp := crt_passes[i]
+		var full: bool = vp != crt_blur_h[0] and vp != crt_blur_v[0]
+		vp.size = size if full else half
+		(vp.get_child(0) as Control).size = Vector2(vp.size)
+	crt_blur_h[1].set_shader_parameter("u_step", Vector2(2.2 / float(half.x), 0.0))
+	crt_blur_v[1].set_shader_parameter("u_step", Vector2(0.0, 2.2 / float(half.y)))
+	turret.set_portrait(size.y > size.x, float(size.y) / float(size.x))
+
+## Pick the render shape for the window and fit it. Landscape windows get the original
+## 4:3 picture; portrait windows (an upright arcade monitor, a phone held upright) get
+## a portrait picture that fills them, from 3:4 up to 9:16. Touch devices in portrait
+## keep 3:4 with the game at the top, so the controls have room underneath.
 func _layout() -> void:
-	var ws := Vector2(get_viewport().size)
-	if ws.x < 1.0 or ws.y < 1.0:
+	var phys := Vector2(get_viewport().size)
+	if phys.x < 1.0 or phys.y < 1.0:
 		return
+	# a sideways-mounted monitor: lay out for the swapped size, then turn the output layer
+	var turned := rotate_deg == 90 or rotate_deg == 270
+	var ws := Vector2(phys.y, phys.x) if turned else phys
+	output_layer.rotation = deg_to_rad(rotate_deg)
+	match rotate_deg:
+		90: output_layer.offset = Vector2(phys.x, 0)
+		180: output_layer.offset = phys
+		270: output_layer.offset = Vector2(0, phys.y)
+		_: output_layer.offset = Vector2.ZERO
+	screen.position = Vector2.ZERO
+	screen.size = ws
+	var want := LANDSCAPE
+	if ws.y > ws.x:
+		var tall := float(PORTRAIT_W) * ws.y / ws.x
+		if touch_enabled:
+			tall = float(PORTRAIT_W) * 4.0 / 3.0
+		want = Vector2i(PORTRAIT_W, int(clampf(roundf(tall / 4.0) * 4.0, PORTRAIT_W * 4.0 / 3.0, PORTRAIT_MAX_H)))
+	if want != Vector2i(view_w, view_h):
+		_apply_view(want)
+	var aspect := float(view_w) / float(view_h)
 	var w: float
 	var h: float
-	if ws.x / ws.y >= 4.0 / 3.0:
+	if ws.x / ws.y >= aspect:
 		h = ws.y
-		w = h * 4.0 / 3.0
+		w = h * aspect
 	else:
 		w = ws.x
-		h = w * 3.0 / 4.0
+		h = w / aspect
 	var pos := Vector2((ws.x - w) * 0.5, (ws.y - h) * 0.5)
 	if ws.y > ws.x and touch_enabled:
 		pos.y = 0.0
@@ -322,13 +384,13 @@ func _layout() -> void:
 	crt_rect.position = pos
 	crt_rect.size = Vector2(w, h)
 	mat_tube.set_shader_parameter("u_out", Vector2(w, h))
-	overlay.layout(ws, game_rect, touch_enabled)
+	overlay.layout(ws, game_rect, touch_enabled and rotate_deg == 0)
 
-## Window position -> HUD (256x192) coordinates, or (-1,-1) when outside the game.
+## Window position -> HUD logical coordinates, or (-1,-1) when outside the game.
 func window_to_hud(p: Vector2) -> Vector2:
 	if not game_rect.has_point(p):
 		return Vector2(-1, -1)
-	return (p - game_rect.position) / game_rect.size * Vector2(VIEW_W / HUD_SCALE, VIEW_H / HUD_SCALE)
+	return (p - game_rect.position) / game_rect.size * Vector2(view_w / HUD_SCALE, view_h / HUD_SCALE)
 
 # --- input -----------------------------------------------------------------
 func _key(k: Key) -> InputEventKey:
@@ -935,7 +997,7 @@ func _card_at(window_pos: Vector2) -> int:
 	if hp.x < 0:
 		return -1
 	for i in levelup_choices.size():
-		if Rect2(8 + i * 82, 42, 76, 112).has_point(hp):
+		if hud.card_rect(i).has_point(hp):
 			return i
 	return -1
 
@@ -949,10 +1011,11 @@ func _update_levelup() -> void:
 			touch_tap = false
 		elif idx < 0 and game_rect.has_point(touch_tap_pos):
 			touch_tap = false
-	if nav_left():
+	# cards sit in a row (landscape) or a column (portrait): either axis moves along them
+	if nav_left() or (view_h > view_w and nav_up()):
 		levelup_cursor = (levelup_cursor - 1 + levelup_choices.size()) % levelup_choices.size()
 		Sfx.play("select")
-	if nav_right():
+	if nav_right() or (view_h > view_w and nav_down()):
 		levelup_cursor = (levelup_cursor + 1) % levelup_choices.size()
 		Sfx.play("select")
 	if btn1():

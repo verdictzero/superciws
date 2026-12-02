@@ -55,6 +55,25 @@ the directed energy beam once you own it. Missiles auto-launch when ready.
 - 3 lives per credit, continue countdown, combo multiplier scoring, persistent top-10
   high score table with initials entry, attract mode.
 
+## Display: landscape, portrait and arcade cabinets
+
+The game picks its shape from the window, live, whenever the window changes:
+
+- **Landscape** windows get the original 4:3 picture (512x384, HUD 256x192), letterboxed.
+- **Portrait** windows (an upright arcade monitor) get a portrait picture that fills them:
+  384 wide by 512 to 684 tall, so 3:4 through 9:16 with no bars. The camera widens its
+  vertical view (79 degrees on 3:4, up to 90 on 9:16), and every screen re-lays itself
+  out: HUD readouts pinned to the edges, level-up cards stacked as wide cards (stick
+  up/down or left/right moves between them), the slot cabinet and menus centred, the
+  title art re-framed. Touch devices held upright keep 3:4 with the controls underneath.
+- **Monitor turned on its side, PC still outputting landscape** (common in cabinets):
+  launch with `--rotate=90` or `--rotate=270` (whichever is upright); the game lays out as
+  portrait and turns the finished picture, CRT included.
+
+For a cabinet, run the exported build fullscreen, e.g.
+`./superciws.x86_64 --fullscreen` (Godot's own flag) or with `-- --rotate=90` added after
+the engine flags when the monitor is not rotated in the OS.
+
 ## Touch and mobile
 
 Touch controls appear automatically on a touchscreen (or with `--touch`):
@@ -132,7 +151,7 @@ godot --headless --path . --export-release "Android" build/android/superciws.apk
 ```
 
 Debug launch flags (after `--`): `--autostart`, `--fast-forward=120`, `--autoaim`, `--touch`, `--mounts=1..3`,
-`--state=levelup|slot|scores|continue|nameentry|destroyed`, `--nocrt`.
+`--state=levelup|slot|scores|continue|nameentry|destroyed`, `--nocrt`, `--rotate=90|180|270`.
 
 ## Credits
 

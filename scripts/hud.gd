@@ -1,7 +1,9 @@
 class_name Hud
 extends Control
-## Every screen of the game, drawn at 256x192 with the 3x5 pixel font so it all
-## goes through the palette + LCD filter. Reads state from Main.
+## Every screen of the game, drawn in logical pixels (half the render size: 256x192 in
+## landscape, 192 x 256..342 on a portrait monitor) so it all goes through the palette and
+## the CRT/LCD filter. Layouts are anchored to W, H and the centre line CX rather than
+## fixed coordinates, so each screen adapts to either orientation. Reads state from Main.
 
 var main: Node
 var logo: Texture2D
@@ -9,6 +11,9 @@ var title_bg: Texture2D
 var _time := 0.0
 
 const S := 2.0   # viewport pixels per HUD pixel
+var W := 256.0   # logical width / height of the current screen, set every frame
+var H := 192.0
+var CX := 128.0
 
 var reels_node: SlotReels   # the loot machine's 3D reels
 
@@ -37,14 +42,14 @@ func _add_particle(pos: Vector2, vel: Vector2, grav: float, life: float, col: in
 func _confetti(n: int, from_top: bool = true) -> void:
 	var cols := [Palette.YELLOW, Palette.ORANGE, Palette.CYAN, Palette.PINK, Palette.GREEN, Palette.WHITE, Palette.LIGHT_BLUE, Palette.PURPLE]
 	for i in n:
-		var p := Vector2(randf() * 256.0, randf_range(-20.0, -2.0) if from_top else randf_range(60.0, 120.0))
+		var p := Vector2(randf() * W, randf_range(-20.0, -2.0) if from_top else randf_range(H * 0.3, H * 0.6))
 		var v := Vector2(randf_range(-12.0, 12.0), randf_range(18.0, 40.0) if from_top else randf_range(-70.0, -30.0))
 		var sz := Vector2(3, 1) if randf() < 0.5 else Vector2(2, 2)
 		_add_particle(p, v, 14.0, randf_range(3.0, 5.5), cols[randi() % cols.size()], sz, "confetti")
 
 func _card_spark() -> void:
 	var i: int = main.levelup_cursor
-	var r := Rect2(8 + i * 82, 42, 76, 112)
+	var r := card_rect(i)
 	var t := randf() * 2.0 * (r.size.x + r.size.y)
 	var p: Vector2
 	var out: Vector2
@@ -56,7 +61,7 @@ func _card_spark() -> void:
 	_add_particle(p, out * randf_range(6.0, 16.0) + Vector2(randf_range(-4, 4), randf_range(-6, 0)), -18.0, randf_range(0.4, 0.9), cols[randi() % cols.size()], Vector2.ONE * (1 if randf() < 0.6 else 2))
 
 func _card_burst(i: int, n: int) -> void:
-	var r := Rect2(8 + i * 82, 42, 76, 112)
+	var r := card_rect(i)
 	var cols := [Palette.YELLOW, Palette.WHITE, Palette.CYAN, Palette.ORANGE]
 	for k in n:
 		var a := randf() * TAU
@@ -68,7 +73,7 @@ func take_burst(i: int) -> void:
 	_confetti(30, false)
 
 func _title_star() -> void:
-	_add_particle(Vector2(randf_range(50.0, 206.0), randf_range(26.0, 34.0)), Vector2(randf_range(-3, 3), -randf_range(8.0, 16.0)), 0.0, randf_range(0.8, 1.6), Palette.WHITE if randf() < 0.5 else Palette.YELLOW, Vector2.ONE, "star")
+	_add_particle(Vector2(randf_range(CX - 78.0, CX + 78.0), randf_range(26.0, 34.0)), Vector2(randf_range(-3, 3), -randf_range(8.0, 16.0)), 0.0, randf_range(0.8, 1.6), Palette.WHITE if randf() < 0.5 else Palette.YELLOW, Vector2.ONE, "star")
 
 func _update_particles(delta: float) -> void:
 	var st: int = main.state if main != null else -1
@@ -106,7 +111,7 @@ func _update_particles(delta: float) -> void:
 		if p["kind"] == "confetti":
 			p["pos"].x += sin(_time * 4.0 + p["phase"]) * 20.0 * delta
 		p["life"] -= delta
-	particles = particles.filter(func(p): return p["life"] > 0.0 and p["pos"].y < 200.0)
+	particles = particles.filter(func(p): return p["life"] > 0.0 and p["pos"].y < H + 8.0)
 	if st != main.State.LEVELUP and st != main.State.SLOT:
 		particles.clear()
 
@@ -139,7 +144,7 @@ func txt(x: float, y: float, s: String, col: int, scale: int = 1, shadow: bool =
 	PixelFont.draw(self, Vector2(x, y), s, c(col), scale, shadow)
 
 func ctxt(y: float, s: String, col: int, scale: int = 1, shadow: bool = true) -> void:
-	PixelFont.draw_centered(self, 128, y, s, c(col), scale, shadow)
+	PixelFont.draw_centered(self, CX, y, s, c(col), scale, shadow)
 
 func rtxt(right_x: float, y: float, s: String, col: int, scale: int = 1, shadow: bool = true) -> void:
 	PixelFont.draw(self, Vector2(right_x - PixelFont.width(s, scale), y), s, c(col), scale, shadow)
@@ -157,7 +162,24 @@ func panel(r: Rect2, border: int = Palette.LIGHT, fill: int = Palette.NIGHT) -> 
 	draw_rect(Rect2(r.position + Vector2(1, 1), r.size - Vector2(2, 2)), c(fill))
 
 func dim() -> void:
-	draw_rect(Rect2(0, 0, 256, 192), Color(0.06, 0.06, 0.2, 0.6))
+	draw_rect(Rect2(0, 0, W, H), Color(0.06, 0.06, 0.2, 0.6))
+
+## Centred text wrapped to the screen width; returns the y after the last line.
+func ctxt_wrap(y: float, s: String, col: int) -> float:
+	for line in wrap_text(s, int(W / PixelFont.ADV) - 2):
+		ctxt(y, line, col)
+		y += 8
+	return y
+
+## The title picture, scaled to cover the screen and centred (crops the sides upright).
+func draw_cover(tex: Texture2D) -> void:
+	var k := maxf(W / tex.get_width(), H / tex.get_height())
+	var sz := Vector2(tex.get_width(), tex.get_height()) * k
+	draw_texture_rect(tex, Rect2((Vector2(W, H) - sz) * 0.5, sz), false)
+
+## Vertical offset that centres a block designed for a 192-tall screen.
+func oy() -> float:
+	return floorf((H - 192.0) * 0.5)
 
 func blink(period: float = 0.8) -> bool:
 	return fmod(_time, period) < period * 0.6
@@ -178,6 +200,9 @@ func wrap_text(s: String, max_chars: int) -> Array:
 func _draw() -> void:
 	if main == null:
 		return
+	W = size.x / S
+	H = size.y / S
+	CX = floorf(W * 0.5)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(S, S))
 	PixelFont.unit = S
 	match main.state:
@@ -193,30 +218,37 @@ func _draw() -> void:
 
 # --- title / attract -------------------------------------------------------
 func _draw_title() -> void:
-	draw_texture(title_bg, Vector2.ZERO)
-	draw_texture(logo, Vector2(floor((256 - logo.get_width()) / 2.0), 8))
-	rtxt(252, 3, "HI %07d" % Game.top_score(), Palette.YELLOW)
+	draw_cover(title_bg)
+	# the logo at its own pixel size when it fits, scaled to the width when it doesn't
+	var lw := minf(float(logo.get_width()), W - 8.0)
+	var lh := lw * logo.get_height() / logo.get_width()
+	var ly := 8.0 if H <= 192.0 else floorf(H * 0.16)
+	draw_texture_rect(logo, Rect2(floorf(CX - lw * 0.5), ly, lw, lh), false)
+	rtxt(W - 4, 3, "HI %07d" % Game.top_score(), Palette.YELLOW)
 	if blink(1.0):
-		ctxt(146, "- INSERT COIN -", Palette.YELLOW, 2)
-	ctxt(184, "(C) 2026 VERDICTZERO", Palette.SLATE, 1, false)
+		ctxt(H - 46 if H <= 192.0 else floorf(H * 0.7), "- INSERT COIN -", Palette.YELLOW, 2)
+	ctxt(H - 8, "(C) 2026 VERDICTZERO", Palette.SLATE, 1, false)
 
 func _draw_scores() -> void:
-	draw_texture(title_bg, Vector2.ZERO)
+	draw_cover(title_bg)
 	dim()
-	panel(Rect2(28, 14, 200, 166))
-	ctxt(20, "HIGH SCORES", Palette.YELLOW, 2)
-	txt(40, 40, "RANK NAME   SCORE   LV", Palette.LIGHT)
+	var o := oy()
+	var pw := minf(200.0, W - 8.0)
+	panel(Rect2(CX - pw * 0.5, 14 + o, pw, 166))
+	ctxt(20 + o, "HIGH SCORES", Palette.YELLOW, 2)
+	var tx := CX - 44.0
+	txt(tx, 40 + o, "RANK NAME   SCORE   LV", Palette.LIGHT)
 	for i in Game.high_scores.size():
 		var e: Dictionary = Game.high_scores[i]
-		var y := 50 + i * 11
+		var y := 50 + o + i * 11
 		var col := Palette.OFFWHITE
 		if i == main.rank:
 			col = Palette.YELLOW if blink(0.4) else Palette.ORANGE
 		elif i == 0:
 			col = Palette.CYAN
-		txt(40, y, "%2d.  %-3s  %07d  %2d" % [i + 1, e["name"], int(e["score"]), int(e["level"])], col)
+		txt(tx, y, "%2d.  %-3s  %07d  %2d" % [i + 1, e["name"], int(e["score"]), int(e["level"])], col)
 	if blink(1.0):
-		ctxt(168, "- INSERT COIN -", Palette.YELLOW)
+		ctxt(168 + o, "- INSERT COIN -", Palette.YELLOW)
 
 # --- gameplay --------------------------------------------------------------
 func _draw_playing() -> void:
@@ -238,10 +270,10 @@ func _draw_playing() -> void:
 			if e.advanced == 1: col = Palette.YELLOW
 			if e.advanced == 2: col = Palette.PURPLE
 			if e.is_boss: col = Palette.WHITE
-			var onscreen := sp.x >= 0 and sp.x < 256 and sp.y >= 0 and sp.y < 192
+			var onscreen := sp.x >= 0 and sp.x < W and sp.y >= 0 and sp.y < H
 			if not onscreen:
 				if radar >= 3 and (e.type == e.Type.MISSILE or e.is_boss):
-					var ep := Vector2(clampf(sp.x, 4, 251), clampf(sp.y, 4, 187))
+					var ep := Vector2(clampf(sp.x, 4, W - 5), clampf(sp.y, 4, H - 5))
 					draw_rect(Rect2(ep - Vector2(2, 2), Vector2(4, 4)), c(col))
 				continue
 			var dist := p.distance_to(cam.global_position)
@@ -262,8 +294,8 @@ func _draw_playing() -> void:
 	# crosshair sits where the gun line projects, not the screen centre
 	var aim_pt: Vector3 = main.turret.muzzle_pos() + main.turret.aim_dir() * 300.0
 	var ap := cam.unproject_position(aim_pt) / S
-	var cx := floorf(clampf(ap.x, 8, 248))
-	var cy := floorf(clampf(ap.y, 8, 184))
+	var cx := floorf(clampf(ap.x, 8, W - 8))
+	var cy := floorf(clampf(ap.y, 8, H - 8))
 	var wc := c(Palette.WHITE)
 	draw_rect(Rect2(cx - 6, cy, 4, 1), wc)
 	draw_rect(Rect2(cx + 3, cy, 4, 1), wc)
@@ -280,37 +312,39 @@ func _draw_playing() -> void:
 	if Game.continues_used > 0:
 		txt(40, 10, "C%d" % Game.continues_used, Palette.SLATE)
 
-	# XP + level
-	bar(72, 3, 112, 3, float(Game.xp) / Game.xp_needed(), Palette.CYAN)
+	# XP + level (shortened on a narrow screen so it clears the score column)
+	bar(72, 3, minf(112.0, W - 72.0 - 36.0), 3, float(Game.xp) / Game.xp_needed(), Palette.CYAN)
 	txt(72, 9, "LV %d" % Game.level, Palette.CYAN)
 	if main.laser_locked:
 		pass
 
 	# score / time
-	rtxt(252, 3, "%07d" % Game.score, Palette.WHITE)
-	rtxt(252, 10, "HI %07d" % Game.top_score(), Palette.YELLOW)
-	rtxt(252, 17, Game.fmt_time(Game.run_time), Palette.LIGHT)
+	var rx := W - 4
+	rtxt(rx, 3, "%07d" % Game.score, Palette.WHITE)
+	rtxt(rx, 10, "HI %07d" % Game.top_score(), Palette.YELLOW)
+	rtxt(rx, 17, Game.fmt_time(Game.run_time), Palette.LIGHT)
 	var th: float = Game.threat()
-	rtxt(252, 24, "THREAT X%.1f" % th, Palette.GREEN if th < 1.8 else (Palette.YELLOW if th < 3.0 else Palette.RED))
+	rtxt(rx, 24, "THREAT X%.1f" % th, Palette.GREEN if th < 1.8 else (Palette.YELLOW if th < 3.0 else Palette.RED))
 	if Game.multiplier > 1:
-		rtxt(252, 33, "X%d" % Game.multiplier, Palette.ORANGE, 2)
-		bar(232, 49, 20, 2, Game.combo_timer / 2.5, Palette.ORANGE)
+		rtxt(rx, 33, "X%d" % Game.multiplier, Palette.ORANGE, 2)
+		bar(rx - 20, 49, 20, 2, Game.combo_timer / 2.5, Palette.ORANGE)
 
 	# weapon status (bottom centre)
-	var by := 183.0
+	var by := H - 9.0
+	var wx := CX - 44.0
 	if Game.laser_heat_cap > 0.0:
-		txt(84, by, "HEAT", Palette.CYAN if not main.laser_locked else Palette.RED)
-		bar(104, by, 48, 4, main.laser_heat / Game.laser_heat_cap, Palette.RED if main.laser_locked else Palette.CYAN)
+		txt(wx, by, "HEAT", Palette.CYAN if not main.laser_locked else Palette.RED)
+		bar(wx + 20, by, 48, 4, main.laser_heat / Game.laser_heat_cap, Palette.RED if main.laser_locked else Palette.CYAN)
 		by -= 8
 	elif Game.evolved.has("laser"):
-		txt(84, by, "PRISM LANCE READY", Palette.CYAN)
+		txt(wx, by, "PRISM LANCE READY", Palette.CYAN)
 		by -= 8
 	if Game.missile_count > 0:
 		var ready: bool = main.missile_timer <= 0.0
-		txt(84, by, "MSL", Palette.ORANGE if ready else Palette.SLATE)
-		bar(104, by, 48, 4, 1.0 - main.missile_timer / max(Game.missile_cooldown, 0.01), Palette.ORANGE)
+		txt(wx, by, "MSL", Palette.ORANGE if ready else Palette.SLATE)
+		bar(wx + 20, by, 48, 4, 1.0 - main.missile_timer / max(Game.missile_cooldown, 0.01), Palette.ORANGE)
 		if ready and blink(0.5):
-			txt(156, by, "READY", Palette.ORANGE)
+			txt(wx + 72, by, "READY", Palette.ORANGE)
 		by -= 8
 
 	# items (bottom right)
@@ -320,8 +354,8 @@ func _draw_playing() -> void:
 		var d := Items.get_def(id)
 		var col: int = d["color"]
 		var row := i % 6
-		var colx := 252 - (i / 6) * 18 - 14
-		var y := 140 + row * 7
+		var colx := W - 4 - (i / 6) * 18 - 14
+		var y := H - 52 + row * 7
 		var lvl := Game.item_level(id)
 		var label := "%s%d" % [d["icon"], lvl]
 		if Game.evolved.has(id):
@@ -330,7 +364,7 @@ func _draw_playing() -> void:
 
 	# messages / warnings
 	if main.message_timer > 0.0:
-		ctxt(58, main.message, Palette.YELLOW, 2)
+		ctxt(58 if H <= 192.0 else floorf(H * 0.28), main.message, Palette.YELLOW, 2)
 	if main.threat and radar >= 3 and blink(0.3):
 		ctxt(30, "!! MISSILE !!", Palette.RED, 1)
 
@@ -353,7 +387,7 @@ func _diamond(p: Vector2, r: int, col: Color) -> void:
 		draw_rect(Rect2(x + i, y + r - i, 1, 1), col)
 
 func _scope(enemies: Array) -> void:
-	var center := Vector2(24, 167)
+	var center := Vector2(24, H - 25)
 	var r := 20.0
 	draw_circle(center, r + 1, c(Palette.BLACK))
 	draw_circle(center, r, Color(0.06, 0.2, 0.1, 0.9))
@@ -397,66 +431,98 @@ func _sunburst(center: Vector2, rays: int, len: float, col: Color, speed: float)
 		var p2 := center + Vector2(cos(a + w), sin(a + w)) * len
 		draw_colored_polygon(PackedVector2Array([center, p1, p2]), col)
 
+## Where card i sits: three side by side in landscape, a column of wide cards upright.
+func card_rect(i: int) -> Rect2:
+	if H <= W:
+		return Rect2(CX - 120 + i * 82, 42, 76, 112)
+	var top := 40.0
+	var gap := 6.0
+	var ch := floorf((H - top - 22.0 - gap * 2.0) / 3.0)
+	return Rect2(8, top + i * (ch + gap), W - 16, ch)
+
 func _draw_levelup() -> void:
 	dim()
 	# rotating sunburst behind everything, like a slot-machine win
-	_sunburst(Vector2(128, 26), 14, 300.0, Color(1.0, 0.85, 0.2, 0.10), 0.25)
-	_sunburst(Vector2(128, 26), 10, 300.0, Color(1.0, 0.5, 0.1, 0.07), -0.17)
+	_sunburst(Vector2(CX, 26), 14, 400.0, Color(1.0, 0.85, 0.2, 0.10), 0.25)
+	_sunburst(Vector2(CX, 26), 10, 400.0, Color(1.0, 0.5, 0.1, 0.07), -0.17)
 	var bob := sin(_time * 5.0) * 2.0
-	ctxt(20 + int(bob), "LEVEL UP!  LV %d" % Game.level, Palette.YELLOW if blink(0.3) else Palette.LIGHT_YELLOW, 2)
+	var head := "LEVEL UP!  LV %d" % Game.level
+	if PixelFont.width(head, 2) > W - 4:
+		head = "LEVEL UP! %d" % Game.level
+	ctxt(20 + int(bob), head, Palette.YELLOW if blink(0.3) else Palette.LIGHT_YELLOW, 2)
+	var upright := H > W
 	var choices: Array = main.levelup_choices
 	for i in choices.size():
 		var id: String = choices[i]
 		var d := Items.get_def(id)
 		var sel: bool = i == main.levelup_cursor
-		# cards bounce in from below, staggered
+		var r := card_rect(i)
+		# cards bounce in from below (landscape) or slide in from the side (upright), staggered
 		var k := _ease_out_back((_lvl_t - i * 0.12) / 0.45)
-		var x := 8 + i * 82
-		var y := int(42 + (1.0 - k) * 160.0)
+		var x := int(r.position.x + ((1.0 - k) * W if upright else 0.0))
+		var y := int(r.position.y + (0.0 if upright else (1.0 - k) * 160.0))
+		var cw := int(r.size.x)
+		var chh := int(r.size.y)
 		if sel:
-			y -= 4
+			y -= 2 if upright else 4
 		var lvl := Game.item_level(id)
 		var frame := Palette.SLATE
 		if d["kind"] == "weapon": frame = Palette.RUST
 		if d["kind"] == "mount": frame = Palette.GOLD
 		if sel:
 			frame = Palette.YELLOW if blink(0.25) else Palette.WHITE
-		panel(Rect2(x, y, 76, 112), frame, Palette.NIGHT if not sel else Palette.DARK)
+		panel(Rect2(x, y, cw, chh), frame, Palette.NIGHT if not sel else Palette.DARK)
 		if sel:
 			# second pulsing border and a shine sweep across the card
 			var pulse := 1 + int(fmod(_time * 6.0, 2.0))
-			draw_rect(Rect2(x - pulse, y - pulse, 76 + pulse * 2, 112 + pulse * 2), c(Palette.YELLOW), false, 1.0)
-			var sx := fmod(_time * 90.0, 190.0) - 60.0
-			for row in 112:
+			draw_rect(Rect2(x - pulse, y - pulse, cw + pulse * 2, chh + pulse * 2), c(Palette.YELLOW), false, 1.0)
+			var sx := fmod(_time * 90.0, cw + 114.0) - 60.0
+			for row in chh:
 				var px := x + int(sx + row * 0.5)
-				if px >= x + 1 and px + 4 <= x + 75:
+				if px >= x + 1 and px + 4 <= x + cw - 1:
 					draw_rect(Rect2(px, y + row, 4, 1), Color(1, 1, 1, 0.16))
 					draw_rect(Rect2(px + 1, y + row, 2, 1), Color(1, 1, 1, 0.22))
 		var icon_bob := int(sin(_time * 4.0 + i) * 1.5) if sel else 0
-		PixelFont.draw_centered(self, x + 38, y + 6 + icon_bob, d["icon"], c(d["color"]), 4, true)
-		for li in wrap_text(d["name"], 18).size():
-			PixelFont.draw_centered(self, x + 38, y + 32 + li * 7, wrap_text(d["name"], 18)[li], c(Palette.WHITE), 1, true)
+		var kind_txt := "WEAPON" if d["kind"] == "weapon" else ("MOUNT" if d["kind"] == "mount" else "PASSIVE")
+		var kind_col := Palette.ORANGE if d["kind"] == "weapon" else (Palette.GOLD if d["kind"] == "mount" else Palette.PALE_BLUE)
+		var status := ""
+		var status_col := Palette.CYAN
 		if lvl == 0:
-			var nc := Palette.GREEN if blink(0.3) else Palette.LEAF
-			PixelFont.draw_centered(self, x + 38, y + 47, "* NEW! *", c(nc), 1, true)
+			status = "* NEW! *"
+			status_col = Palette.GREEN if blink(0.3) else Palette.LEAF
 		else:
-			var arrow := ">" if blink(0.4) else ">>"
-			PixelFont.draw_centered(self, x + 38, y + 48, "LV %d %s %d" % [lvl, arrow, lvl + 1], c(Palette.CYAN), 1, true)
-		var lines := wrap_text(Items.desc_for(id, lvl + 1), 18)
-		for li in lines.size():
-			PixelFont.draw_centered(self, x + 38, y + 62 + li * 7, lines[li], c(Palette.LIGHT_SAND), 1, true)
-		if d["kind"] == "weapon":
-			PixelFont.draw_centered(self, x + 38, y + 100, "WEAPON", c(Palette.ORANGE), 1, false)
-		elif d["kind"] == "mount":
-			PixelFont.draw_centered(self, x + 38, y + 100, "MOUNT", c(Palette.GOLD), 1, false)
+			status = "LV %d %s %d" % [lvl, ">" if blink(0.4) else ">>", lvl + 1]
+		var desc := Items.desc_for(id, lvl + 1)
+		if not upright:
+			var mx := x + 38
+			PixelFont.draw_centered(self, mx, y + 6 + icon_bob, d["icon"], c(d["color"]), 4, true)
+			var names := wrap_text(d["name"], 18)
+			for li in names.size():
+				PixelFont.draw_centered(self, mx, y + 32 + li * 7, names[li], c(Palette.WHITE), 1, true)
+			PixelFont.draw_centered(self, mx, y + (47 if lvl == 0 else 48), status, c(status_col), 1, true)
+			var lines := wrap_text(desc, 18)
+			for li in lines.size():
+				PixelFont.draw_centered(self, mx, y + 62 + li * 7, lines[li], c(Palette.LIGHT_SAND), 1, true)
+			PixelFont.draw_centered(self, mx, y + 100, kind_txt, c(kind_col), 1, false)
+			if lvl + 1 >= int(d["max"]):
+				PixelFont.draw_centered(self, mx, y + 92, "MAX", c(Palette.PINK), 1, false)
 		else:
-			PixelFont.draw_centered(self, x + 38, y + 100, "PASSIVE", c(Palette.PALE_BLUE), 1, false)
-		if lvl + 1 >= int(d["max"]):
-			PixelFont.draw_centered(self, x + 38, y + 92, "MAX", c(Palette.PINK), 1, false)
+			# wide card: big icon on the left, text column on the right
+			PixelFont.draw_centered(self, x + 20, y + floorf(chh * 0.5) - 18 + icon_bob, d["icon"], c(d["color"]), 4, true)
+			PixelFont.draw_centered(self, x + 20, y + chh - 9, kind_txt, c(kind_col), 1, false)
+			var tx := x + 40
+			var cols := int((cw - 44) / PixelFont.ADV)
+			txt(tx, y + 4, d["name"], Palette.WHITE)
+			txt(tx, y + 12, status, status_col)
+			if lvl + 1 >= int(d["max"]):
+				rtxt(x + cw - 4, y + 12, "MAX", Palette.PINK, 1, false)
+			var lines := wrap_text(desc, cols)
+			for li in mini(lines.size(), int((chh - 24) / 7)):
+				txt(tx, y + 22 + li * 7, lines[li], Palette.LIGHT_SAND)
 	_draw_particles()
 	var ev := Game.evolution_available()
 	if ev != "":
-		ctxt(174, "EVOLUTION READY: FIND A CRATE", Palette.PINK if blink() else Palette.PURPLE)
+		ctxt(H - 18, "EVOLUTION READY: FIND A CRATE", Palette.PINK if blink() else Palette.PURPLE)
 
 # --- loot slot machine -----------------------------------------------------
 func _draw_slot() -> void:
@@ -473,10 +539,11 @@ func _draw_slot() -> void:
 	elif done and count >= 3:
 		title = "TRIPLE!"
 		tcol = Palette.CYAN
-	ctxt(22, title, tcol, 2)
+	var o := oy()
+	ctxt(22 + o, title, tcol, 2)
 
 	# cabinet, centred: chrome frame, gold trim, chasing marquee bulbs
-	var cab := Rect2(58, 38, 140, 80)
+	var cab := Rect2(CX - 70, 38 + o, 140, 80)
 	panel(cab, Palette.GOLD, Palette.DARK_BROWN)
 	draw_rect(Rect2(cab.position + Vector2(3, 3), cab.size - Vector2(6, 6)), c(Palette.STEEL), false, 1.0)
 	var bulbs := 0
@@ -493,7 +560,7 @@ func _draw_slot() -> void:
 			draw_rect(Rect2(xx - 0.5, cab.position.y + 6 + i * step, 2, 2), c(Palette.YELLOW if on2 else Palette.RUST))
 
 	# reel window: the 3D drums, curved shading, glass and the payline
-	var win := Rect2(80, 48, 96, 60)
+	var win := Rect2(CX - 48, 48 + o, 96, 60)
 	draw_rect(win.grow(2), c(Palette.BLACK))
 	draw_rect(win, c(Palette.NIGHT))
 	var reels: SlotReels = reels_node
@@ -504,8 +571,8 @@ func _draw_slot() -> void:
 		draw_rect(Rect2(win.position.x, win.position.y + k, win.size.x, 1), Color(0, 0, 0, a))
 		draw_rect(Rect2(win.position.x, win.end.y - 1 - k, win.size.x, 1), Color(0, 0, 0, a))
 	for sx in [-1.0, 1.0]:  # dividers between reels
-		draw_rect(Rect2(128 + sx * 15.75 - 1.5, win.position.y, 3, win.size.y), c(Palette.BLACK))
-		draw_rect(Rect2(128 + sx * 15.75 - 0.5, win.position.y, 1, win.size.y), c(Palette.STEEL))
+		draw_rect(Rect2(CX + sx * 15.75 - 1.5, win.position.y, 3, win.size.y), c(Palette.BLACK))
+		draw_rect(Rect2(CX + sx * 15.75 - 0.5, win.position.y, 1, win.size.y), c(Palette.STEEL))
 	var gl := fmod(t * 0.35, 1.0)    # slow glare sweeping across the glass
 	for row in int(win.size.y):
 		var gx := win.position.x + (gl * 1.6 - 0.3) * win.size.x + row * 0.6
@@ -515,74 +582,77 @@ func _draw_slot() -> void:
 	var pay_col := c(Palette.RED) if not done or blink(0.2) else c(Palette.YELLOW)
 	draw_rect(Rect2(win.position.x, pay_y - 0.5, win.size.x, 1), Color(pay_col, 0.55))
 	for sx in [-1.0, 1.0]:  # payline arrows outside the window
-		var ax: float = 128.0 + sx * 52.0
+		var ax: float = CX + sx * 52.0
 		var pts := PackedVector2Array([Vector2(ax, pay_y - 4), Vector2(ax, pay_y + 4), Vector2(ax - sx * 5, pay_y)])
 		draw_colored_polygon(pts, pay_col)
 	# winners light up: every reel on a triple or jackpot, the first reel on a single
 	if done and blink(0.3):
 		var winners := 3 if count >= 3 else 1
 		for i in winners:
-			var cx := 128 + (i - 1) * 31.5
+			var cx := CX + (i - 1) * 31.5
 			draw_rect(Rect2(cx - 13.5, win.position.y - 1, 27, win.size.y + 2), c(Palette.YELLOW), false, 1.0)
 
 	if done:
 		var rewards: Array = s["rewards"]
-		var y := 126
+		var y := 126.0 + o
 		for i in rewards.size():
 			var r: Dictionary = rewards[i]
 			if r.has("evolve"):
 				var ev: Dictionary = Items.EVOLUTIONS[r["id"]]
-				ctxt(y, "EVOLVED > " + ev["name"], Palette.PINK)
-				y += 8
-				ctxt(y, ev["desc"], Palette.LIGHT_PINK)
+				y = ctxt_wrap(y, "EVOLVED > " + ev["name"], Palette.PINK)
+				y = ctxt_wrap(y, ev["desc"], Palette.LIGHT_PINK)
 			elif r["id"] == "repair":
-				ctxt(y, "FULL REPAIR +1000", Palette.GREEN)
+				y = ctxt_wrap(y, "FULL REPAIR +1000", Palette.GREEN)
 			else:
 				var lvl: int = r["level"]
-				ctxt(y, "%s LV %d: %s" % [Items.get_def(r["id"])["name"], lvl, Items.desc_for(r["id"], lvl)], Palette.WHITE)
-			y += 8
+				y = ctxt_wrap(y, "%s LV %d: %s" % [Items.get_def(r["id"])["name"], lvl, Items.desc_for(r["id"], lvl)], Palette.WHITE)
 	else:
-		ctxt(128, "SPINNING...", Palette.LIGHT)
+		ctxt(128 + o, "SPINNING...", Palette.LIGHT)
 	_draw_particles()
 
 # --- death / continue / game over ------------------------------------------
 func _draw_destroyed() -> void:
 	dim()
-	ctxt(70, "UNIT DESTROYED", Palette.RED, 2)
+	var o := oy()
+	ctxt(70 + o, "UNIT DESTROYED", Palette.RED, 2)
 	if Game.lives > 0:
-		ctxt(96, "LIVES LEFT: %d" % Game.lives, Palette.WHITE)
-		ctxt(106, "BACKUP UNIT ONLINE IN %d" % int(ceil(main.state_timer)), Palette.LIGHT)
+		ctxt(96 + o, "LIVES LEFT: %d" % Game.lives, Palette.WHITE)
+		ctxt(106 + o, "BACKUP UNIT ONLINE IN %d" % int(ceil(main.state_timer)), Palette.LIGHT)
 	else:
-		ctxt(96, "NO UNITS LEFT", Palette.ORANGE)
+		ctxt(96 + o, "NO UNITS LEFT", Palette.ORANGE)
 
 func _draw_continue() -> void:
-	draw_rect(Rect2(0, 0, 256, 192), c(Palette.NIGHT))
-	ctxt(40, "CONTINUE?", Palette.YELLOW, 3)
+	draw_rect(Rect2(0, 0, W, H), c(Palette.NIGHT))
+	var o := oy()
+	ctxt(40 + o, "CONTINUE?", Palette.YELLOW, 3)
 	var n := int(ceil(main.continue_timer))
-	ctxt(80, "%d" % n, Palette.WHITE if n > 3 else Palette.RED, 6)
-	ctxt(156, "SCORE %07d   LV %d" % [Game.score, Game.level], Palette.LIGHT)
+	ctxt(80 + o, "%d" % n, Palette.WHITE if n > 3 else Palette.RED, 6)
+	ctxt(156 + o, "SCORE %07d   LV %d" % [Game.score, Game.level], Palette.LIGHT)
 
 func _draw_gameover() -> void:
-	draw_rect(Rect2(0, 0, 256, 192), c(Palette.BLACK))
-	ctxt(56, "GAME OVER", Palette.RED, 3)
-	ctxt(100, "SCORE %07d" % Game.score, Palette.WHITE)
-	ctxt(110, "LEVEL %d   TIME %s   KILLS %d" % [Game.level, Game.fmt_time(Game.run_time), Game.kills], Palette.LIGHT)
+	draw_rect(Rect2(0, 0, W, H), c(Palette.BLACK))
+	var o := oy()
+	ctxt(56 + o, "GAME OVER", Palette.RED, 3)
+	ctxt(100 + o, "SCORE %07d" % Game.score, Palette.WHITE)
+	ctxt_wrap(110 + o, "LEVEL %d   TIME %s   KILLS %d" % [Game.level, Game.fmt_time(Game.run_time), Game.kills], Palette.LIGHT)
 
 func _draw_name_entry() -> void:
-	draw_texture(title_bg, Vector2.ZERO)
+	draw_cover(title_bg)
 	dim()
-	panel(Rect2(32, 24, 192, 144))
-	ctxt(32, "NEW HIGH SCORE!", Palette.YELLOW if blink(0.5) else Palette.ORANGE, 2)
-	ctxt(54, "SCORE %07d" % Game.score, Palette.WHITE)
-	ctxt(70, "ENTER YOUR INITIALS", Palette.LIGHT)
+	var o := oy()
+	var pw := minf(192.0, W - 8.0)
+	panel(Rect2(CX - pw * 0.5, 24 + o, pw, 144))
+	ctxt(32 + o, "NEW HIGH SCORE!", Palette.YELLOW if blink(0.5) else Palette.ORANGE, 2)
+	ctxt(54 + o, "SCORE %07d" % Game.score, Palette.WHITE)
+	ctxt(70 + o, "ENTER YOUR INITIALS", Palette.LIGHT)
 	for i in 3:
-		var x := 128 - 36 + i * 24
+		var x := CX - 36 + i * 24
 		var ch: String = main.ALPHABET[main.name_letters[i]]
 		var col := Palette.WHITE
 		if i == main.name_cursor:
 			col = Palette.CYAN
 			if blink(0.5):
-				draw_rect(Rect2(x - 2, 118, 16, 2), c(Palette.CYAN))
-			_diamond(Vector2(x + 6, 84), 2, c(Palette.CYAN))
-			_diamond(Vector2(x + 6, 116), 2, c(Palette.CYAN))
-		PixelFont.draw(self, Vector2(x, 90), ch, c(col), 4, true)
+				draw_rect(Rect2(x - 2, 118 + o, 16, 2), c(Palette.CYAN))
+			_diamond(Vector2(x + 6, 84 + o), 2, c(Palette.CYAN))
+			_diamond(Vector2(x + 6, 116 + o), 2, c(Palette.CYAN))
+		PixelFont.draw(self, Vector2(x, 90 + o), ch, c(col), 4, true)

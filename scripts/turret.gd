@@ -95,6 +95,17 @@ func _restyle(root: Node) -> void:
 			var m := World.toon(col * Color(0.55, 0.55, 0.6), 1.0, -0.6, 18.0, true)
 			mi.set_surface_override_material(i, m)
 
+## Portrait screens get a taller vertical field of view (79 deg on 3:4, capped at 90 on
+## 9:16) so an upright monitor shows more sky and ground instead of a narrow slice, and a
+## shallower resting pitch since the taller view already takes in the mount.
+var portrait := false
+var cam_pitch_base := CAM_PITCH_BASE
+func set_portrait(p: bool, height_over_width: float = 0.75) -> void:
+	portrait = p
+	cam_pitch_base = -18.0 if p else CAM_PITCH_BASE
+	if camera:
+		camera.fov = clampf(66.0 + (height_over_width - 1.0) * 40.0, 66.0, 90.0) if p else 66.0
+
 ## Pull the camera back and up for each linked mount so the whole row stays in view;
 ## `center_x` slides it sideways (world x at yaw 0) to the middle of the row.
 func frame_mounts(count: int, center_x: float) -> void:
@@ -150,7 +161,7 @@ func update(delta: float) -> void:
 	var dp := target_pitch - pitch
 	pitch += clampf(dp, -rate, rate)
 	pitch = clampf(pitch, PITCH_MIN, PITCH_MAX)
-	var want_cam := clampf(CAM_PITCH_BASE + pitch * CAM_PITCH_FOLLOW, CAM_PITCH_BASE, CAM_PITCH_MAX)
+	var want_cam := clampf(cam_pitch_base + pitch * CAM_PITCH_FOLLOW, cam_pitch_base, CAM_PITCH_MAX)
 	cam_pitch = lerpf(cam_pitch, want_cam, minf(delta * 3.0, 1.0))
 	if firing:
 		spin += delta * 22.0
