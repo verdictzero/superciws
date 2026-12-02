@@ -433,8 +433,13 @@ func _sunburst(center: Vector2, rays: int, len: float, col: Color, speed: float)
 
 ## An upgrade's icon letter on its own dark tile, framed in the item's colour with a
 ## small bevel, so it reads against the card and the busy background behind it.
+const TILE := 32.0   # icon tile size: a 14 px glyph with 9 px clear on every side
+## Press Start 2P inks most glyphs in the top-left 7x7 of their 8x8 cell; these few sit
+## one column further right, so they skip the horizontal correction.
+const INK_FROM_COL1 := ["T", "L", "+", "I", "1", "J"]
+
 func _icon_tile(center: Vector2, icon: String, col: int, sel: bool) -> void:
-	var r := Rect2(floorf(center.x - 13), floorf(center.y - 13), 26, 26)
+	var r := Rect2(floorf(center.x - TILE * 0.5), floorf(center.y - TILE * 0.5), TILE, TILE)
 	draw_rect(Rect2(r.position + Vector2(2, 2), r.size), c(Palette.BLACK))          # drop shadow
 	if sel:
 		draw_rect(r.grow(1), Color(c(col), 0.55))                                      # glow on the chosen card
@@ -446,7 +451,10 @@ func _icon_tile(center: Vector2, icon: String, col: int, sel: bool) -> void:
 	draw_rect(Rect2(inner.position, Vector2(1, inner.size.y)), Color(1, 1, 1, 0.16))
 	draw_rect(Rect2(inner.position + Vector2(0, inner.size.y - 1), Vector2(inner.size.x, 1)), Color(0, 0, 0, 0.35))  # shaded bottom-right
 	draw_rect(Rect2(inner.position + Vector2(inner.size.x - 1, 0), Vector2(1, inner.size.y)), Color(0, 0, 0, 0.35))
-	PixelFont.draw_centered(self, center.x, center.y - 8, icon, c(col), 4, true)
+	# centre the ink, not the cell: at scale 4 the ink spans x -8..+6 and y -1..+13 from
+	# the draw point, so nudge right 1 and draw 6 above the centre
+	var dx := 0.0 if INK_FROM_COL1.has(icon) else 1.0
+	PixelFont.draw_centered(self, r.get_center().x + dx, r.get_center().y - 6, icon, c(col), 4, true)
 
 ## Where card i sits: three side by side in landscape, a column of wide cards upright.
 func card_rect(i: int) -> Rect2:
@@ -512,23 +520,23 @@ func _draw_levelup() -> void:
 		var desc := Items.desc_for(id, lvl + 1)
 		if not upright:
 			var mx := x + 38
-			_icon_tile(Vector2(mx, y + 14 + icon_bob), d["icon"], d["color"], sel)
+			_icon_tile(Vector2(mx, y + 21 + icon_bob), d["icon"], d["color"], sel)
 			var names := wrap_text(d["name"], 18)
 			for li in names.size():
-				PixelFont.draw_centered(self, mx, y + 32 + li * 7, names[li], c(Palette.WHITE), 1, true)
-			PixelFont.draw_centered(self, mx, y + (47 if lvl == 0 else 48), status, c(status_col), 1, true)
+				PixelFont.draw_centered(self, mx, y + 42 + li * 7, names[li], c(Palette.WHITE), 1, true)
+			PixelFont.draw_centered(self, mx, y + (56 if lvl == 0 else 57), status, c(status_col), 1, true)
 			var lines := wrap_text(desc, 18)
-			for li in lines.size():
-				PixelFont.draw_centered(self, mx, y + 62 + li * 7, lines[li], c(Palette.LIGHT_SAND), 1, true)
+			for li in mini(lines.size(), 4):
+				PixelFont.draw_centered(self, mx, y + 69 + li * 7, lines[li], c(Palette.LIGHT_SAND), 1, true)
 			PixelFont.draw_centered(self, mx, y + 100, kind_txt, c(kind_col), 1, false)
 			if lvl + 1 >= int(d["max"]):
 				PixelFont.draw_centered(self, mx, y + 92, "MAX", c(Palette.PINK), 1, false)
 		else:
 			# wide card: big icon on the left, text column on the right
-			_icon_tile(Vector2(x + 20, y + floorf(chh * 0.5) - 10 + icon_bob), d["icon"], d["color"], sel)
-			PixelFont.draw_centered(self, x + 20, y + chh - 9, kind_txt, c(kind_col), 1, false)
-			var tx := x + 40
-			var cols := int((cw - 44) / PixelFont.ADV)
+			_icon_tile(Vector2(x + 24, y + floorf(chh * 0.5) - 5 + icon_bob), d["icon"], d["color"], sel)
+			PixelFont.draw_centered(self, x + 24, y + chh - 9, kind_txt, c(kind_col), 1, false)
+			var tx := x + 48
+			var cols := int((cw - 52) / PixelFont.ADV)
 			txt(tx, y + 4, d["name"], Palette.WHITE)
 			txt(tx, y + 12, status, status_col)
 			if lvl + 1 >= int(d["max"]):
