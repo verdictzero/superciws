@@ -227,7 +227,7 @@ func _draw_title() -> void:
 	rtxt(W - 4, 3, "HI %07d" % Game.top_score(), Palette.YELLOW)
 	if blink(1.0):
 		ctxt(H - 46 if H <= 192.0 else floorf(H * 0.7), "- INSERT COIN -", Palette.YELLOW, 2)
-	ctxt(H - 8, "(C) 2026 VERDICTZERO", Palette.SLATE, 1, false)
+	ctxt(H - 8, "(C) 2026 ARMY SOFTWARE & INNOVATION CENTER", Palette.LIGHT, 1, true)
 
 func _draw_scores() -> void:
 	draw_cover(title_bg)
