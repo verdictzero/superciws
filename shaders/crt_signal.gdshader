@@ -27,7 +27,10 @@ vec3 yiq2rgb(vec3 c) {
 	return vec3(c.x + 0.956 * c.y + 0.621 * c.z, c.x - 0.272 * c.y - 0.647 * c.z, c.x - 1.106 * c.y + 1.703 * c.z);
 }
 float carrier(float x, float line) { // subcarrier phase: flips every line and every frame (dot crawl)
-	return 2.0 * PI * (x * u_res.x * SUBCARRIER + 0.5 * line + 0.5 * u_frame);
+	// reduced to a fraction of a cycle before going to radians, and only the frame's
+	// parity matters: GPU sin/cos lose accuracy on huge angles, which slowly knocked the
+	// decoder out of step with the encoder and drifted the picture's hue (it went blue)
+	return 2.0 * PI * fract(x * u_res.x * SUBCARRIER + 0.5 * line + 0.5 * mod(u_frame, 2.0));
 }
 float composite_signal(vec2 uv, float line) { // the signal at a point, including what the aerial picked up
 	vec3 yiq = rgb2yiq(texture(u_src, uv).rgb);
@@ -35,7 +38,7 @@ float composite_signal(vec2 uv, float line) { // the signal at a point, includin
 	float s = yiq.x + yiq.y * cos(ph) + yiq.z * sin(ph);
 	float px = floor(uv.x * u_res.x);
 	s += (hash(vec2(px, line) + u_frame * 0.37) - 0.5) * 0.22 * u_rf;                              // snow
-	s += 0.035 * u_rf * sin(2.0 * PI * (uv.x * u_res.x * 0.317 + line * 0.21 + u_frame * 0.13));   // herringbone beat
+	s += 0.035 * u_rf * sin(2.0 * PI * fract(uv.x * u_res.x * 0.317 + line * 0.21 + u_frame * 0.13)); // herringbone beat
 	float streak = hash(vec2(floor(px / 6.0), line) + u_frame * 1.7);
 	s += step(1.0 - 0.0035 * u_rf, streak) * 0.9;                                                  // impulse sparkles
 	return s;
@@ -75,6 +78,6 @@ void fragment() {
 	vec3 clean = texture(u_src, uv).rgb;
 	vec3 col = mix(clean, decoded, u_composite);
 	col += 0.10 * u_rf * (texture(u_src, uv - vec2(0.028, 0.0)).rgb - 0.3);           // multipath ghost
-	col *= 1.0 + 0.05 * u_rf * sin(2.0 * PI * (UV.y * 1.3 + u_frame / 260.0));        // mains hum bar
+	col *= 1.0 + 0.05 * u_rf * sin(2.0 * PI * fract(UV.y * 1.3 + u_frame / 260.0));  // mains hum bar
 	COLOR = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

@@ -613,7 +613,9 @@ func _process(delta: float) -> void:
 	if crt_on:
 		pal_mat.set_shader_parameter("flash", flash)
 		pal_mat.set_shader_parameter("damage", damage_flash)
-		crt_frame += 1.0
+		# wrapped so shader angles stay small (see crt_signal.gdshader): 26000 is even and a
+		# whole number of every cycle the passes use, so the wrap never shows
+		crt_frame = fmod(crt_frame + 1.0, 26000.0)
 		degauss = maxf(0.0, degauss - delta * 0.7)
 		mat_signal.set_shader_parameter("u_frame", crt_frame)
 		mat_tube.set_shader_parameter("u_frame", crt_frame)
