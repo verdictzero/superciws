@@ -315,10 +315,10 @@ func _draw_scores() -> void:
 
 ## The enemy roster: each hostile turning on its own row with its name and value.
 const ROSTER := [
-	["QUAD DRONE", "100", "HOVERS IN SLOW"],
-	["STRIKE DRONE", "150", "DIVES ON THE GUN"],
-	["CRUISE MISSILE", "120", "FAST. KILL IT FIRST"],
-	["UAP", "3000", "DROPS RARE LOOT"],
+	["QUAD DRONE", "100"],
+	["STRIKE DRONE", "150"],
+	["CRUISE MISSILE", "120"],
+	["UAP", "3000"],
 ]
 
 func _draw_roster() -> void:
@@ -341,12 +341,11 @@ func _draw_roster() -> void:
 		var k := clampf((t - 0.3 - i * 0.5) / 0.35, 0.0, 1.0)
 		if k <= 0.0:
 			continue
-		var y := floorf(top + row * i + row * 0.5 - 9.0)
+		var y := floorf(top + row * i + row * 0.5 - 6.0)
 		var x := floorf(left + vw + 4.0 + pow(1.0 - k, 3.0) * W)
 		var e: Array = ROSTER[i]
 		txt(x, y, e[0], Palette.OFFWHITE)
 		txt(x, y + 8, "%s PTS" % e[1], Palette.YELLOW)
-		txt(x, y + 16, e[2], Palette.SLATE)
 	var ny := top + vh + 4.0
 	if t > 2.6:
 		var tier := Palette.GOLD if blink(0.3) else Palette.RED
@@ -355,8 +354,6 @@ func _draw_roster() -> void:
 		var ace := Palette.PURPLE if blink(0.3) else Palette.RED
 		txt(left, ny + 9, "ACE", ace)
 		txt(left + 6 * PixelFont.ADV, ny + 9, "X8 PTS", Palette.YELLOW)
-		rtxt(left + bw, ny, "FLASHING", Palette.SLATE)
-		rtxt(left + bw, ny + 9, "= TOUGHER", Palette.SLATE)
 
 ## The attract demo: blinking DEMO PLAY plus the prompt, the HUD underneath is live.
 func _draw_demo_overlay() -> void:

@@ -41,7 +41,7 @@ Left alone, the cabinet runs a classic attract loop: **title** (the logo drops i
 HI-SCORE strip, PUSH START) → **high scores** (1ST–10TH, rows slide in, the top score
 flashes, a fresh entry cycles colours) → **demo play** (about 30 seconds of a real game
 steered by the autoaim bot, with missiles, radar and a linked mount, sound turned down)
-→ **threat roster** (every enemy turning in 3D with its name and points, plus the ELITE x5
+→ **threat roster** (every enemy turning in 3D with just its name and points, plus the ELITE x5
 and ACE x8 tiers) → title. START on any of them, demo included, begins a game.
 
 A real game opens with PLAYER 1 / READY / GO! before the first contact. A top-ten score
