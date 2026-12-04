@@ -16,10 +16,13 @@ var H := 192.0
 var CX := 128.0
 
 var reels_node: SlotReels   # the loot machine's 3D reels
+var roster_node: RosterView # the attract mode's turning enemy models
 
 func _ready() -> void:
 	reels_node = SlotReels.new()
 	add_child(reels_node)
+	roster_node = RosterView.new()
+	add_child(roster_node)
 	logo = load("res://assets/textures/logo.png")
 	title_bg = load("res://assets/textures/title_bg.png")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -205,50 +208,180 @@ func _draw() -> void:
 	CX = floorf(W * 0.5)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(S, S))
 	PixelFont.unit = S
+	roster_node.set_active(main.state == main.State.ROSTER)
 	match main.state:
 		main.State.TITLE: _draw_title()
 		main.State.SCORES: _draw_scores()
-		main.State.PLAYING: _draw_playing()
+		main.State.ROSTER: _draw_roster()
+		main.State.PLAYING: _draw_playing(); _draw_ready_go()
 		main.State.LEVELUP: _draw_playing(); _draw_levelup()
 		main.State.SLOT: _draw_playing(); _draw_slot()
 		main.State.DESTROYED: _draw_playing(); _draw_destroyed()
 		main.State.CONTINUE: _draw_continue()
 		main.State.GAMEOVER: _draw_gameover()
 		main.State.NAME_ENTRY: _draw_name_entry()
+	if main.demo:
+		_draw_demo_overlay()
+	if main.state in [main.State.SCORES, main.State.ROSTER, main.State.CONTINUE, main.State.GAMEOVER, main.State.NAME_ENTRY]:
+		_draw_credits()
 
 # --- title / attract -------------------------------------------------------
 func _draw_title() -> void:
 	draw_cover(title_bg)
-	# the logo at its own pixel size when it fits, scaled to the width when it doesn't
+	# the logo at its own pixel size when it fits, scaled to the width when it doesn't;
+	# it drops in on a bounce when the title comes round in the attract loop
 	var lw := minf(float(logo.get_width()), W - 8.0)
 	var lh := lw * logo.get_height() / logo.get_width()
 	var ly := 8.0 if H <= 192.0 else floorf(H * 0.16)
+	var k := _ease_out_back(clampf(_since() / 0.7, 0.0, 1.0))
+	ly = floorf(lerpf(-lh - 8.0, ly, k))
 	draw_texture_rect(logo, Rect2(floorf(CX - lw * 0.5), ly, lw, lh), false)
-	rtxt(W - 4, 3, "HI %07d" % Game.top_score(), Palette.YELLOW)
+	_score_strip()
+	var py := H - 46 if H <= 192.0 else floorf(H * 0.7)
 	if blink(1.0):
-		ctxt(H - 46 if H <= 192.0 else floorf(H * 0.7), "- INSERT COIN -", Palette.YELLOW, 2)
+		ctxt(py, _start_prompt(), Palette.YELLOW, 2)
+	ctxt(py + 20, _credit_text(), Palette.OFFWHITE)
 	ctxt(H - 8, "(C) 2026 ARMY SOFTWARE & INNOVATION CENTER", Palette.LIGHT, 1, true)
+
+## The arcade top strip: 1UP, HI-SCORE, both always lit on the attract screens.
+func _score_strip() -> void:
+	txt(4, 3, "1UP", Palette.RED if blink(0.6) else Palette.ORANGE)
+	txt(4, 10, "%07d" % Game.score, Palette.WHITE)
+	ctxt(3, "HI-SCORE", Palette.RED)
+	ctxt(10, "%07d" % Game.top_score(), Palette.YELLOW)
+
+func _start_prompt() -> String:
+	if main.free_play or main.credits > 0:
+		return "PUSH START"
+	return "INSERT COIN"
+
+func _since() -> float:
+	return main._time - main.state_entered_at
+
+## Bottom line on every attract / menu screen, like a real cabinet.
+func _draw_credits() -> void:
+	ctxt(H - 8, _credit_text(), Palette.OFFWHITE)
+
+func _credit_text() -> String:
+	return "FREE PLAY" if main.free_play else "CREDIT %d" % main.credits
+
+const ORDINALS := ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH", "9TH", "10TH"]
+const RAINBOW := [Palette.RED, Palette.ORANGE, Palette.YELLOW, Palette.GREEN, Palette.CYAN, Palette.PURPLE, Palette.PINK]
+
+func _rank_color(i: int) -> int:
+	match i:
+		0: return Palette.YELLOW
+		1: return Palette.OFFWHITE
+		2: return Palette.ORANGE
+	return Palette.CYAN if i % 2 == 1 else Palette.PALE_BLUE
 
 func _draw_scores() -> void:
 	draw_cover(title_bg)
 	dim()
+	_score_strip()
 	var o := oy()
-	var pw := minf(200.0, W - 8.0)
-	panel(Rect2(CX - pw * 0.5, 14 + o, pw, 166))
-	ctxt(20 + o, "HIGH SCORES", Palette.YELLOW, 2)
-	var tx := CX - 44.0
-	txt(tx, 40 + o, "RANK NAME   SCORE   LV", Palette.LIGHT)
+	var t := _since()
+	ctxt(24 + o, "HIGH SCORES", RAINBOW[int(t * 8.0) % RAINBOW.size()], 2)
+	ctxt(42 + o, "BEST CIWS CREWS", Palette.LIGHT)
+	# RANK  SCORE    NAME  LV  = 23 columns; centred on the screen
+	var cw := float(PixelFont.ADV)
+	var tx := floorf(CX - 23.0 * cw * 0.5)
+	txt(tx, 54 + o, "RANK", Palette.RED)
+	txt(tx + 6 * cw, 54 + o, "SCORE", Palette.RED)
+	txt(tx + 15 * cw, 54 + o, "NAME", Palette.RED)
+	txt(tx + 21 * cw, 54 + o, "LV", Palette.RED)
 	for i in Game.high_scores.size():
 		var e: Dictionary = Game.high_scores[i]
-		var y := 50 + o + i * 11
-		var col := Palette.OFFWHITE
+		var y := 65 + o + i * 10
+		# rows slide in one after another, alternating sides
+		var k := clampf((t - 0.25 - i * 0.09) / 0.3, 0.0, 1.0)
+		if k <= 0.0:
+			continue
+		var slide := pow(1.0 - k, 3.0) * W * (1.0 if i % 2 == 0 else -1.0)
+		var x := floorf(tx + slide)
+		var col := _rank_color(i)
 		if i == main.rank:
-			col = Palette.YELLOW if blink(0.4) else Palette.ORANGE
-		elif i == 0:
-			col = Palette.CYAN
-		txt(tx, y, "%2d.  %-3s  %07d  %2d" % [i + 1, e["name"], int(e["score"]), int(e["level"])], col)
+			col = RAINBOW[int(t * 12.0) % RAINBOW.size()]
+			if blink(0.4):
+				draw_rect(Rect2(x - 4, y - 2, 23.0 * cw + 8, 9), c(Palette.DEEP_BLUE))
+		elif i == 0 and blink(0.5):
+			col = Palette.WHITE
+		txt(x, y, ORDINALS[i], col)
+		txt(x + 6 * cw, y, "%07d" % int(e["score"]), col)
+		txt(x + 15 * cw, y, str(e["name"]).rpad(3), col)
+		txt(x + 21 * cw, y, "%2d" % int(e["level"]), col)
 	if blink(1.0):
-		ctxt(168 + o, "- INSERT COIN -", Palette.YELLOW)
+		ctxt(172 + o, _start_prompt(), Palette.YELLOW)
+
+## The enemy roster: each hostile turning on its own row with its name and value.
+const ROSTER := [
+	["QUAD DRONE", "100", "HOVERS IN SLOW"],
+	["STRIKE DRONE", "150", "DIVES ON THE GUN"],
+	["CRUISE MISSILE", "120", "FAST. KILL IT FIRST"],
+	["MOTHERSHIP", "3000", "DROPS RARE LOOT"],
+]
+
+func _draw_roster() -> void:
+	draw_cover(title_bg)
+	dim()
+	_score_strip()
+	var t := _since()
+	roster_node.pose(t)
+	var o := oy()
+	ctxt(24 + o, "THREAT ROSTER", Palette.RED if blink(0.5) else Palette.ORANGE, 2)
+	var tex := roster_node.texture()
+	var vw := float(RosterView.VIEW.x) / S
+	var vh := float(RosterView.VIEW.y) / S
+	var row := vh / RosterView.ROWS
+	var bw := minf(W - 12.0, 200.0)
+	var left := floorf(CX - bw * 0.5)
+	var top := 42.0 + o
+	draw_texture_rect(tex, Rect2(left, top, vw, vh), false)
+	for i in ROSTER.size():
+		var k := clampf((t - 0.3 - i * 0.5) / 0.35, 0.0, 1.0)
+		if k <= 0.0:
+			continue
+		var y := floorf(top + row * i + row * 0.5 - 9.0)
+		var x := floorf(left + vw + 4.0 + pow(1.0 - k, 3.0) * W)
+		var e: Array = ROSTER[i]
+		txt(x, y, e[0], Palette.OFFWHITE)
+		txt(x, y + 8, "%s PTS" % e[1], Palette.YELLOW)
+		txt(x, y + 16, e[2], Palette.SLATE)
+	var ny := top + vh + 4.0
+	if t > 2.6:
+		var tier := Palette.GOLD if blink(0.3) else Palette.RED
+		txt(left, ny, "ELITE", tier)
+		txt(left + 6 * PixelFont.ADV, ny, "X5 PTS", Palette.YELLOW)
+		var ace := Palette.PURPLE if blink(0.3) else Palette.RED
+		txt(left, ny + 9, "ACE", ace)
+		txt(left + 6 * PixelFont.ADV, ny + 9, "X8 PTS", Palette.YELLOW)
+		rtxt(left + bw, ny, "FLASHING", Palette.SLATE)
+		rtxt(left + bw, ny + 9, "= TOUGHER", Palette.SLATE)
+
+## The attract demo: blinking DEMO PLAY plus the prompt, the HUD underneath is live.
+func _draw_demo_overlay() -> void:
+	var y := floorf(H * 0.36)
+	if blink(1.2):
+		ctxt(y, "DEMO PLAY", Palette.WHITE, 2)
+	if blink(0.8):
+		ctxt(y + 20, _start_prompt(), Palette.YELLOW)
+	ctxt(y + 30, _credit_text(), Palette.OFFWHITE)
+
+## PLAYER 1 / READY / GO at the start of a real run (the first three seconds).
+func _draw_ready_go() -> void:
+	if main.demo or Game.continues_used > 0:
+		return
+	var t: float = Game.run_time
+	var y := floorf(H * 0.36)
+	if t < 1.2:
+		ctxt(y, "PLAYER 1", Palette.CYAN, 2)
+		if blink(0.3):
+			ctxt(y + 20, "READY", Palette.YELLOW, 2)
+	elif t < 2.4:
+		ctxt(y + 10, "READY", Palette.YELLOW, 2)
+	elif t < 3.2:
+		var s := 2 + int((t - 2.4) / 0.27)
+		ctxt(y + 10 - (s - 2) * 4, "GO!", Palette.RED if blink(0.15) else Palette.WHITE, s)
 
 # --- gameplay --------------------------------------------------------------
 func _draw_playing() -> void:
@@ -653,6 +786,8 @@ func _draw_continue() -> void:
 	var n := int(ceil(main.continue_timer))
 	ctxt(80 + o, "%d" % n, Palette.WHITE if n > 3 else Palette.RED, 6)
 	ctxt(156 + o, "SCORE %07d   LV %d" % [Game.score, Game.level], Palette.LIGHT)
+	if blink(0.6):
+		ctxt(130 + o, _start_prompt(), Palette.YELLOW)
 
 func _draw_gameover() -> void:
 	draw_rect(Rect2(0, 0, W, H), c(Palette.BLACK))
@@ -664,20 +799,56 @@ func _draw_gameover() -> void:
 func _draw_name_entry() -> void:
 	draw_cover(title_bg)
 	dim()
+	_score_strip()
 	var o := oy()
-	var pw := minf(192.0, W - 8.0)
-	panel(Rect2(CX - pw * 0.5, 24 + o, pw, 144))
-	ctxt(32 + o, "NEW HIGH SCORE!", Palette.YELLOW if blink(0.5) else Palette.ORANGE, 2)
-	ctxt(54 + o, "SCORE %07d" % Game.score, Palette.WHITE)
-	ctxt(70 + o, "ENTER YOUR INITIALS", Palette.LIGHT)
+	var t := _since()
+	ctxt(24 + o, "CONGRATULATIONS!", RAINBOW[int(t * 10.0) % RAINBOW.size()], 2)
+	var place := _rank_preview()
+	ctxt(44 + o, "YOUR SCORE IS %s BEST" % ORDINALS[place], Palette.OFFWHITE)
+	ctxt(54 + o, "%07d" % Game.score, Palette.YELLOW, 2)
+	ctxt(74 + o, "ENTER YOUR INITIALS", Palette.LIGHT)
+	var cell := 26.0
 	for i in 3:
-		var x := CX - 36 + i * 24
+		var x := floorf(CX - cell * 1.5 + i * cell)
 		var ch: String = main.ALPHABET[main.name_letters[i]]
-		var col := Palette.WHITE
+		var col := Palette.YELLOW if i < main.name_cursor else Palette.WHITE
+		if i > main.name_cursor:
+			ch = " "
+		if i != main.name_cursor:
+			draw_rect(Rect2(x + 4, 118 + o, cell - 8, 2), c(Palette.SLATE))   # empty / locked slot
 		if i == main.name_cursor:
 			col = Palette.CYAN
 			if blink(0.5):
-				draw_rect(Rect2(x - 2, 118 + o, 16, 2), c(Palette.CYAN))
-			_diamond(Vector2(x + 6, 84 + o), 2, c(Palette.CYAN))
-			_diamond(Vector2(x + 6, 116 + o), 2, c(Palette.CYAN))
-		PixelFont.draw(self, Vector2(x, 90 + o), ch, c(col), 4, true)
+				draw_rect(Rect2(x + 2, 118 + o, cell - 4, 2), c(Palette.CYAN))
+			_diamond(Vector2(x + cell * 0.5, 87 + o), 2, c(Palette.CYAN))
+			_diamond(Vector2(x + cell * 0.5, 123 + o), 2, c(Palette.CYAN))
+		var shown := ch
+		if ch == "<": shown = "RUB"
+		elif ch == "~": shown = "END"
+		if shown.length() > 1:
+			PixelFont.draw_centered(self, x + cell * 0.5, 100 + o, shown, c(col), 1, true)
+		else:
+			PixelFont.draw_centered(self, x + cell * 0.5, 94 + o, shown, c(col), 3, true)
+	# character strip: the letters either side of the cursor's, so the stick's reach shows
+	if main.name_cursor < 3:
+		var cur: int = main.name_letters[main.name_cursor]
+		var n: int = main.ALPHABET.length()
+		for d in range(-4, 5):
+			var ch2: String = main.ALPHABET[posmod(cur + d, n)]
+			var col2 := Palette.CYAN if d == 0 else (Palette.SLATE if absi(d) > 2 else Palette.LIGHT)
+			if ch2 == "~": ch2 = "E"
+			elif ch2 == " ": ch2 = "_"
+			PixelFont.draw_centered(self, CX + d * 10, 132 + o, ch2, c(col2), 1, d == 0)
+	var secs := int(ceil(main.name_timer))
+	ctxt(146 + o, "TIME %02d" % maxi(secs, 0), Palette.RED if secs <= 10 and blink(0.4) else Palette.OFFWHITE)
+	ctxt(158 + o, "STICK: LETTER   FIRE: OK", Palette.SLATE)
+	ctxt(166 + o, "MSL: BACK   < RUB  E END", Palette.SLATE)
+
+## Where the current score would land on the table (0 based).
+func _rank_preview() -> int:
+	var place := 0
+	for e in Game.high_scores:
+		if Game.score > int(e["score"]):
+			break
+		place += 1
+	return mini(place, 9)

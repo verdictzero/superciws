@@ -5,6 +5,7 @@ const RATE := 22050
 var _sounds: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _loop_player: AudioStreamPlayer
+var attract_db := 0.0      # extra attenuation while the attract-mode demo plays
 
 func _ready() -> void:
 	for i in 12:
@@ -23,7 +24,7 @@ func play(name: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:
 	for p in _players:
 		if not p.playing:
 			p.stream = _sounds[name]
-			p.volume_db = -8.0 + volume_db
+			p.volume_db = -8.0 + volume_db + attract_db
 			p.pitch_scale = pitch
 			p.play()
 			return
@@ -32,6 +33,7 @@ func loop(name: String, on: bool) -> void:
 	if on:
 		if not _loop_player.playing or _loop_player.stream != _sounds[name]:
 			_loop_player.stream = _sounds[name]
+			_loop_player.volume_db = -14.0 + attract_db
 			_loop_player.play()
 	else:
 		_loop_player.stop()

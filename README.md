@@ -21,6 +21,7 @@ gradients, fog and the sunset sky all break into ordered-dither patterns.
 | Traverse (left / right)      | Left/Right, A/D / mouse X         | Left stick / D-pad |
 | Button 1: confirm, hold=beam | Space / Enter / Z / Ctrl / LMB    | A / Start          |
 | Button 2: missile salvo      | X / Shift / Alt / RMB             | B / X              |
+| Insert coin (`--coin` mode)  | 5 / Insert                        |                    |
 | CRT / LCD look               | C                                 |                    |
 | Fullscreen                   | F11                               |                    |
 | Quit (exported build)        | Esc                               |                    |
@@ -30,8 +31,28 @@ onto the target nearest your heading (missiles and the boss first) and the cross
 exactly where the rounds go; aim assist also drifts your heading onto that target.
 
 The main gun fires automatically and endlessly. Button 1 is context-sensitive: it
-confirms in menus, picks level-up cards, continues, enters initials, and in play it holds
+starts the game, confirms in menus, picks level-up cards, continues, locks initials, and in play it holds
 the directed energy beam once you own it. Missiles auto-launch when ready.
+
+## Arcade mode: attract, credits, high scores
+
+Left alone, the cabinet runs a classic attract loop: **title** (the logo drops in, 1UP /
+HI-SCORE strip, PUSH START) → **high scores** (1ST–10TH, rows slide in, the top score
+flashes, a fresh entry cycles colours) → **demo play** (about 30 seconds of a real game
+steered by the autoaim bot, with missiles, radar and a linked mount, sound turned down)
+→ **threat roster** (every enemy turning in 3D with its name and points, plus the ELITE x5
+and ACE x8 tiers) → title. START on any of them, demo included, begins a game.
+
+A real game opens with PLAYER 1 / READY / GO! before the first contact. A top-ten score
+goes to initials entry: the stick cycles A–Z, 0–9 and `. ! ?` (left/right or up/down),
+FIRE locks the letter (the next one starts on the same character), the missile button
+steps back, `<` rubs out and `E` finishes early; after 30 seconds the entry is taken as it
+stands. The screen shows where the score will place. Scores live in
+`user://highscores.json`.
+
+Credits: **FREE PLAY** by default. Launch with `--coin` and every game and every continue
+costs a credit; the coin key (5 / Insert, wire the coin mech to it) adds one, and the
+screens show CREDIT n and INSERT COIN / PUSH START to match.
 
 ## Progression
 
@@ -156,8 +177,8 @@ godot --headless --path . --export-release "Android" build/android/superciws.apk
 ```
 
 Debug launch flags (after `--`): `--autostart`, `--fast-forward=120`, `--autoaim`, `--touch`, `--mounts=1..3`,
-`--state=levelup|slot|scores|continue|nameentry|destroyed`, `--nocrt`, `--rotate=90|180|270`,
-`--bot` (autoaim that also takes every card, crate and continue; logs upgrade pacing; run
+`--state=levelup|slot|scores|roster|continue|nameentry|destroyed`, `--demo`, `--coin`, `--nocrt`, `--rotate=90|180|270`,
+`TRACE_STATES=1` in the environment logs every state change, `--bot` (autoaim that also takes every card, crate and continue; logs upgrade pacing; run
 headless with `--fixed-fps 30` for a fast pacing test).
 
 ## Credits

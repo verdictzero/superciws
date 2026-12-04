@@ -2,7 +2,7 @@ extends Node
 ## SUPER CIWS - root node. Builds the low-res 3D viewport, the retro post filter
 ## and runs the arcade state machine (title / play / level-up / loot / lives / continue / scores).
 
-enum State { TITLE, SCORES, PLAYING, LEVELUP, SLOT, DESTROYED, CONTINUE, GAMEOVER, NAME_ENTRY }
+enum State { TITLE, SCORES, PLAYING, LEVELUP, SLOT, DESTROYED, CONTINUE, GAMEOVER, NAME_ENTRY, ROSTER }
 
 # Low-res render size. Landscape is the original 4:3 512x384; a portrait window (an
 # upright arcade monitor) switches to 384 wide by 512..684 tall to fill it, 3:4 to 9:16.
@@ -14,7 +14,10 @@ const PORTRAIT_W := 384
 const PORTRAIT_MAX_H := 684
 const WING_SPACING := 17.0   # metres between linked CIWS mounts
 const HUD_SCALE := 2
-const ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZ. "
+# initials: letters, digits, a little punctuation, then rub-out (<) and END (~)
+const ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.!? <~"
+const NAME_TIME := 30.0      # seconds to enter initials before the entry is taken as is
+const DEMO_TIME := 32.0      # seconds of demo play in the attract loop
 
 var state: int = State.TITLE
 var view: SubViewport
@@ -63,6 +66,15 @@ var slot: Dictionary = {}
 var continue_timer := 0.0
 var name_letters: Array = [0, 0, 0]
 var name_cursor := 0
+var name_timer := 0.0
+# Arcade attract loop: TITLE -> SCORES -> demo game -> ROSTER -> TITLE. The demo is a
+# real run steered by the autoaim bot (it takes its own upgrades) with the sound turned
+# down; START at any point drops the player into a real game. Credits: FREE PLAY by
+# default; --coin makes each game and continue cost a credit (COIN key = 5 / Insert).
+var demo := false
+var free_play := true
+var credits := 0
+var state_entered_at := 0.0
 var rank := -1
 var message := ""
 var message_timer := 0.0
@@ -133,6 +145,10 @@ func _apply_debug_args() -> void:
 			_layout()
 		elif a == "--nocrt":
 			set_crt(false)
+		elif a == "--coin":
+			free_play = false
+		elif a == "--demo":
+			_start_demo()
 		elif a == "--bot":
 			debug_autoaim = true
 			debug_bot = true
@@ -149,6 +165,7 @@ func _apply_debug_args() -> void:
 				"continue": Game.lives = 0; _enter(State.CONTINUE)
 				"nameentry": _enter(State.NAME_ENTRY)
 				"destroyed": _enter(State.DESTROYED)
+				"roster": _enter(State.ROSTER)
 
 var debug_autoaim := false
 var debug_bot := false            # --bot: autoaim plus takes every card and crate (pacing tests)
@@ -440,6 +457,7 @@ func _setup_input() -> void:
 	_action("ui_down", [_key(KEY_S)])
 	_action("fullscreen", [_key(KEY_F11)])
 	_action("crt", [_key(KEY_C)])
+	_action("coin", [_key(KEY_5), _key(KEY_INSERT)])
 	_action("quit", [_key(KEY_ESCAPE)])
 
 func _touch_zone(p: Vector2) -> String:
@@ -495,6 +513,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		mouse_delta += event.relative
+	if event.is_action_pressed("coin"):
+		add_credit()
 	if event.is_action_pressed("crt"):
 		set_crt(not crt_on)
 	if event.is_action_pressed("fullscreen"):
@@ -511,7 +531,59 @@ func _input(event: InputEvent) -> void:
 func btn1() -> bool:
 	if debug_bot and (state == State.LEVELUP or state == State.SLOT or state == State.CONTINUE):
 		return true
+	if demo and (state == State.LEVELUP or state == State.SLOT):
+		return _time - state_entered_at > 1.4    # linger so the attract shows the screen
+	return start_pressed()
+
+## The real start button / tap, never the demo bot.
+func start_pressed() -> bool:
 	return Input.is_action_just_pressed("btn1") or touch_tap
+
+func add_credit() -> void:
+	if free_play:
+		return
+	credits = mini(credits + 1, 99)
+	Sfx.play("coin")
+	degauss = maxf(degauss, 0.4)
+
+## Spend a credit if the cabinet needs one. False (and a buzz) when there is none.
+func use_credit() -> bool:
+	if free_play:
+		return true
+	if credits <= 0:
+		Sfx.play("warning", -10.0, 1.6)
+		return false
+	credits -= 1
+	return true
+
+func try_start() -> void:
+	if not use_credit():
+		return
+	if demo:
+		_end_demo(false)
+	start_run()
+
+func _start_demo() -> void:
+	start_run()
+	demo = true
+	Sfx.attract_db = -14.0
+	spawn_timer = 0.5
+	# show off a little: missiles, radar and a wing gun from the first second
+	for id in ["missiles", "radar", "vulcan", "linked"]:
+		Game.grant(id)
+	_refresh_mounts()
+
+func _end_demo(to_roster: bool) -> void:
+	demo = false
+	Sfx.attract_db = 0.0
+	for n in enemies.get_children(): n.queue_free()
+	for n in projectiles.get_children(): n.queue_free()
+	for n in fx.get_children(): n.queue_free()
+	Game.new_run()
+	_set_destroyed(false)
+	_refresh_mounts()
+	if to_roster:
+		_enter(State.ROSTER)
 
 func btn1_held() -> bool:
 	return Input.is_action_pressed("btn1") or touch_btn1_held
@@ -535,6 +607,9 @@ func nav_down() -> bool:
 func _enter(s: int) -> void:
 	state = s
 	state_timer = 0.0
+	state_entered_at = _time
+	if OS.has_environment("TRACE_STATES"):
+		print("STATE t=%.1f %s demo=%s run=%.1f" % [_time, State.keys()[s], demo, Game.run_time])
 	get_tree().paused = state != State.PLAYING
 	_stop_lasers()
 	Sfx.loop("laser", false)
@@ -544,9 +619,11 @@ func _enter(s: int) -> void:
 			attract_timer = 9.0
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if not OS.has_feature("template") else Input.MOUSE_MODE_HIDDEN
 		State.SCORES:
-			attract_timer = 7.0
+			attract_timer = 9.0
+		State.ROSTER:
+			attract_timer = 10.0
 		State.PLAYING:
-			if OS.has_feature("template"):
+			if OS.has_feature("template") and not demo:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		State.LEVELUP:
 			if debug_bot:
@@ -565,7 +642,8 @@ func _enter(s: int) -> void:
 			state_timer = 3.0
 			Sfx.play("explode_big")
 			Sfx.play("lost_life")
-			Input.vibrate_handheld(400)
+			if not demo:
+				Input.vibrate_handheld(400)
 			for m in mounts():
 				Explosion.spawn(fx, m.gun_pos(), 4.0, [Palette.ORANGE, Palette.YELLOW, Palette.WHITE, Palette.RED], 18)
 				Debris.spawn(fx, m.gun_pos(), 16, [Palette.SLATE, Palette.LIGHT, Palette.STEEL, Palette.DARK, Palette.RUST], 1.6, 1.4)
@@ -584,6 +662,7 @@ func _enter(s: int) -> void:
 		State.NAME_ENTRY:
 			name_letters = [0, 0, 0]
 			name_cursor = 0
+			name_timer = NAME_TIME
 			Sfx.play("jackpot")
 
 func start_run() -> void:
@@ -607,6 +686,7 @@ func start_run() -> void:
 	invuln = 2.0
 	Sfx.play("coin")
 	degauss = maxf(degauss, 0.8)   # the tube rings as the credit goes in
+	spawn_timer = 3.0              # PLAYER 1 / READY / GO before the first contact
 	_enter(State.PLAYING)
 
 func show_message(m: String, t: float = 2.0) -> void:
@@ -636,14 +716,21 @@ func _process(delta: float) -> void:
 	match state:
 		State.TITLE:
 			attract_timer -= delta
-			if btn1():
-				start_run()
+			if start_pressed():
+				try_start()
 			elif attract_timer <= 0.0:
 				_enter(State.SCORES)
 		State.SCORES:
 			attract_timer -= delta
-			if btn1():
-				start_run()
+			if start_pressed():
+				try_start()
+			elif attract_timer <= 0.0:
+				rank = -1
+				_start_demo()
+		State.ROSTER:
+			attract_timer -= delta
+			if start_pressed():
+				try_start()
 			elif attract_timer <= 0.0:
 				_enter(State.TITLE)
 		State.PLAYING:
@@ -668,7 +755,7 @@ func _process(delta: float) -> void:
 			continue_timer -= delta
 			if int(ceil(continue_timer)) != before and continue_timer > 0.0:
 				Sfx.play("countdown", 0.0, 1.0 if continue_timer > 3.0 else 1.4)
-			if btn1():
+			if btn1() and use_credit():
 				Game.continue_run()
 				_set_destroyed(false)
 				invuln = 3.0
@@ -687,6 +774,14 @@ func _process(delta: float) -> void:
 					_enter(State.SCORES)
 		State.NAME_ENTRY:
 			_update_name_entry()
+	if demo:
+		# START drops straight into a real game; the demo ends by itself after a while
+		# or as soon as the bot loses a unit
+		if start_pressed():
+			try_start()
+		elif state == State.DESTROYED or state == State.CONTINUE or state == State.GAMEOVER \
+				or (state == State.PLAYING and Game.run_time > DEMO_TIME):
+			_end_demo(true)
 	mouse_delta = Vector2.ZERO
 	touch_tap = false
 	touch_btn2_tap = false
@@ -699,7 +794,7 @@ func _update_playing(delta: float) -> void:
 	# the player steers left/right only; elevation tracks the target ahead by itself
 	var steer := clampf(Input.get_axis("aim_left", "aim_right") + touch_stick.x, -1.0, 1.0)
 	turret.aim(steer, mouse_delta.x, delta)
-	if debug_autoaim:
+	if debug_autoaim or demo:
 		var ne := nearest_enemy(turret.gun_pos())
 		if ne != null:
 			turret.assist_yaw(lead_point(ne), 1.0, delta)
@@ -989,7 +1084,8 @@ func player_hit(dmg: float, at: Vector3) -> void:
 	Game.hp -= dmg
 	damage_flash = 1.0
 	Sfx.play("damage")
-	Input.vibrate_handheld(90)
+	if not demo:
+		Input.vibrate_handheld(90)
 	Explosion.spawn(fx, at, 1.4, [Palette.RED, Palette.ORANGE, Palette.WHITE], 10)
 	Game.multiplier = 1
 
@@ -1135,22 +1231,51 @@ func _update_slot(delta: float) -> void:
 		_enter(State.PLAYING)   # a waiting level-up comes after the gap, not straight after
 
 # --- initials --------------------------------------------------------------
+## Classic initials entry: the stick cycles the character under the cursor (left/right or
+## up/down), the button locks it in and moves on, button 2 steps back. "<" rubs out the
+## last letter, "~" (END) finishes early; after NAME_TIME the entry is taken as it stands.
 func _update_name_entry() -> void:
 	var n := ALPHABET.length()
-	if nav_up():
+	var dt := get_process_delta_time()
+	var before := int(ceil(name_timer))
+	name_timer -= dt
+	if int(ceil(name_timer)) != before and name_timer <= 10.0 and name_timer > 0.0:
+		Sfx.play("countdown", -6.0, 1.3)
+	if nav_right() or nav_up():
 		name_letters[name_cursor] = (name_letters[name_cursor] + 1) % n
 		Sfx.play("select")
-	if nav_down():
+	if nav_left() or nav_down():
 		name_letters[name_cursor] = (name_letters[name_cursor] - 1 + n) % n
 		Sfx.play("select")
-	if nav_left():
-		name_cursor = max(0, name_cursor - 1)
-	if btn1():
-		Sfx.play("confirm")
-		name_cursor += 1
-		if name_cursor >= 3:
-			var initials := ""
-			for i in 3:
-				initials += ALPHABET[name_letters[i]]
-			rank = Game.submit_score(initials)
-			_enter(State.SCORES)
+	if btn2() and name_cursor > 0:
+		name_cursor -= 1
+		Sfx.play("select", 0.0, 0.7)
+	var finish := name_timer <= 0.0
+	if btn1() and not finish:
+		var ch: String = ALPHABET[name_letters[name_cursor]]
+		if ch == "<":
+			name_letters[name_cursor] = 0
+			if name_cursor > 0:
+				name_cursor -= 1
+			Sfx.play("select", 0.0, 0.7)
+		elif ch == "~":
+			finish = true
+		else:
+			Sfx.play("confirm")
+			name_cursor += 1
+			if name_cursor >= 3:
+				finish = true
+			else:
+				name_letters[name_cursor] = name_letters[name_cursor - 1]   # start from the last letter
+	if finish:
+		var initials := ""
+		for i in 3:
+			var ch: String = ALPHABET[name_letters[i]]
+			var locked := i < name_cursor or (name_timer <= 0.0 and i == name_cursor)
+			initials += ch if locked and ch != "<" and ch != "~" else " "
+		if initials.strip_edges() == "":
+			initials = "???"
+		rank = Game.submit_score(initials)
+		Sfx.play("jackpot", -6.0)
+		_enter(State.SCORES)
+
