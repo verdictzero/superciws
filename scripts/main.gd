@@ -934,7 +934,7 @@ func _spawn_director(delta: float) -> void:
 	if t >= next_boss_time:
 		next_boss_time += 300.0
 		spawn_enemy(Enemy.Type.UFO, 0)
-		show_message("WARNING: UFO CONTACT", 3.0)
+		show_message("WARNING: UAP CONTACT", 3.0)
 		Sfx.play("warning")
 
 func difficulty() -> float:
@@ -1078,7 +1078,7 @@ func on_enemy_killed(e: Node3D, by_player: bool) -> void:
 		crate.global_position = e.global_position
 		flash = 0.5
 		if e.is_boss:
-			show_message("UFO DESTROYED  +%d" % e.points, 3.0)
+			show_message("UAP DESTROYED  +%d" % e.points, 3.0)
 
 func player_hit(dmg: float, at: Vector3) -> void:
 	if state != State.PLAYING or invuln > 0.0:

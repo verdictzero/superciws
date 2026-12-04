@@ -318,7 +318,7 @@ const ROSTER := [
 	["QUAD DRONE", "100", "HOVERS IN SLOW"],
 	["STRIKE DRONE", "150", "DIVES ON THE GUN"],
 	["CRUISE MISSILE", "120", "FAST. KILL IT FIRST"],
-	["MOTHERSHIP", "3000", "DROPS RARE LOOT"],
+	["UAP", "3000", "DROPS RARE LOOT"],
 ]
 
 func _draw_roster() -> void:

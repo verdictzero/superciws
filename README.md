@@ -90,7 +90,7 @@ tracks' beats within about 6–12 ms. It needs `pip install librosa` and ffmpeg.
   Wing mounts slave to your aim, converge on the crosshair, fire every weapon you own and
   show the same addons. The camera pulls back to keep the row in frame.
 - Max-level weapon + the right passive = evolution, granted by the next loot crate.
-- Gold / purple advanced units and UFO bosses drop a parachuted crate that spins a 3-reel slot
+- Gold / purple advanced units and UAP bosses drop a parachuted crate that spins a 3-reel slot
   machine: 1 reward, triple (3) or jackpot (5).
 - Difficulty ramps with run time and level: enemy HP (shown as THREAT in the HUD, +0.4 a
   minute), speed, contact damage, spawn rate and advanced-unit odds all climb.
@@ -98,7 +98,7 @@ tracks' beats within about 6–12 ms. It needs `pip install librosa` and ffmpeg.
   level-up can wait at a time, and every upgrade screen is followed by a guaranteed stretch
   of play (`Game.upgrade_gap()`: ~8 s early, ~25 s at five minutes, ~44 s at ten). A level-up
   earned inside that stretch waits for it to end; a loot crate landing inside it is
-  salvaged for points and a 10% repair instead (the UFO's crate always pays out).
+  salvaged for points and a 10% repair instead (the UAP's crate always pays out).
 - Level-up and loot screens freeze the world.
 - 3 lives per credit, continue countdown, combo multiplier scoring, persistent top-10
   high score table with initials entry, attract mode.
