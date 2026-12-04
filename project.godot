@@ -16,6 +16,7 @@ config/icon="res://assets/icons/icon.png"
 
 Game="*res://scripts/game.gd"
 Sfx="*res://scripts/sfx.gd"
+Music="*res://scripts/music.gd"
 
 [display]
 

@@ -458,6 +458,7 @@ func _setup_input() -> void:
 	_action("fullscreen", [_key(KEY_F11)])
 	_action("crt", [_key(KEY_C)])
 	_action("coin", [_key(KEY_5), _key(KEY_INSERT)])
+	_action("music", [_key(KEY_M)])
 	_action("quit", [_key(KEY_ESCAPE)])
 
 func _touch_zone(p: Vector2) -> String:
@@ -515,6 +516,8 @@ func _input(event: InputEvent) -> void:
 		mouse_delta += event.relative
 	if event.is_action_pressed("coin"):
 		add_credit()
+	if event.is_action_pressed("music"):
+		Music.toggle()
 	if event.is_action_pressed("crt"):
 		set_crt(not crt_on)
 	if event.is_action_pressed("fullscreen"):

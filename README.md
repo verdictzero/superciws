@@ -22,6 +22,7 @@ gradients, fog and the sunset sky all break into ordered-dither patterns.
 | Button 1: confirm, hold=beam | Space / Enter / Z / Ctrl / LMB    | A / Start          |
 | Button 2: missile salvo      | X / Shift / Alt / RMB             | B / X              |
 | Insert coin (`--coin` mode)  | 5 / Insert                        |                    |
+| Music on / off               | M                                 |                    |
 | CRT / LCD look               | C                                 |                    |
 | Fullscreen                   | F11                               |                    |
 | Quit (exported build)        | Esc                               |                    |
@@ -53,6 +54,27 @@ stands. The screen shows where the score will place. Scores live in
 Credits: **FREE PLAY** by default. Launch with `--coin` and every game and every continue
 costs a credit; the coin key (5 / Insert, wire the coin mech to it) adds one, and the
 screens show CREDIT n and INSERT COIN / PUSH START to match.
+
+## Music
+
+The three soundtrack pieces (masters in `assets_src/music/`) play as one endless DJ set,
+1 → 2 → 3 → 1, from power-on through the attract loop and every game. `tools/mix_music.py`
+pre-renders it into `assets/music/soundtrack.ogg` (about 13 minutes, 10 MB):
+
+- every beat of every track is tracked; the tracks drift from about 147 up to 149.8 BPM,
+  so each transition follows a smooth tempo curve fitted to the beats around it;
+- a transition starts on a bar line of the outgoing track (late, but where its beats are
+  still steady, since the endings slow down or stop dead) and the incoming one enters on
+  a bar line of its own;
+- for 32 beats the shared tempo glides from one track's to the other's, both tracks
+  resampled like turntables on a pitch fader (speed and pitch move together, gradually)
+  so the kicks stay locked, while the volumes cross over equal-power;
+- the last transition lands back in track 1 exactly where the file loops to, so the loop
+  has no seam.
+
+`python3 tools/mix_music.py --check` re-tracks each transition: all three hold the two
+tracks' beats within about 6–12 ms. It needs `pip install librosa` and ffmpeg.
+`--nomusic` starts with the music off.
 
 ## Progression
 
@@ -177,7 +199,7 @@ godot --headless --path . --export-release "Android" build/android/superciws.apk
 ```
 
 Debug launch flags (after `--`): `--autostart`, `--fast-forward=120`, `--autoaim`, `--touch`, `--mounts=1..3`,
-`--state=levelup|slot|scores|roster|continue|nameentry|destroyed`, `--demo`, `--coin`, `--nocrt`, `--rotate=90|180|270`,
+`--state=levelup|slot|scores|roster|continue|nameentry|destroyed`, `--demo`, `--coin`, `--nomusic`, `--nocrt`, `--rotate=90|180|270`,
 `TRACE_STATES=1` in the environment logs every state change, `--bot` (autoaim that also takes every card, crate and continue; logs upgrade pacing; run
 headless with `--fixed-fps 30` for a fast pacing test).
 

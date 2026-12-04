@@ -1,0 +1,40 @@
+{
+  "file": "soundtrack.ogg",
+  "length": 782.338875,
+  "loop_offset": 18.05052949161031,
+  "xfade_beats": 32,
+  "sections": [
+    {
+      "track": 1,
+      "from": 0.0
+    },
+    {
+      "xfade": "1->2",
+      "from": 181.281625,
+      "length": 12.9395625
+    },
+    {
+      "track": 2,
+      "from": 194.2211875
+    },
+    {
+      "xfade": "2->3",
+      "from": 524.4740416666667,
+      "length": 13.027541666666666
+    },
+    {
+      "track": 3,
+      "from": 537.5015833333333
+    },
+    {
+      "xfade": "3->1",
+      "from": 769.366375,
+      "length": 12.9725
+    }
+  ],
+  "tracks": [
+    "super_ciws_music_1.mp3",
+    "super_ciws_music_2.mp3",
+    "super_ciws_music_3.mp3"
+  ]
+}
