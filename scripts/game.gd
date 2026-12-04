@@ -80,18 +80,30 @@ func continue_run() -> void:
 func attack_arc() -> float:
 	return minf(360.0, 30.0 + 5.0 * (level - 1))
 
+## XP for the next level. Steeper than the kill rate grows, so level-ups thin out as a
+## run goes on (level 10 needs ~146, level 20 ~359, level 30 ~634).
 func xp_needed() -> int:
-	return 10 + level * 6 + int(pow(level, 1.35))
+	return 10 + level * 8 + int(pow(level, 1.75))
 
-func add_xp(amount: int) -> bool:
-	## returns true when a level-up happened
+## Adds XP; returns true when a level-up happened. While a level-up is already waiting
+## (can_level false) XP only fills the bar to full: nothing banks a second level, so
+## upgrade screens can never chain back to back.
+func add_xp(amount: int, can_level: bool = true) -> bool:
 	xp += int(round(amount * xp_mult))
 	if xp >= xp_needed():
-		xp -= xp_needed()
+		if not can_level:
+			xp = xp_needed()
+			return false
+		xp = mini(xp - xp_needed(), xp_needed())
 		level += 1
 		add_score(250 * level)
 		return true
 	return false
+
+## Minimum seconds of play between upgrade screens (level-up or loot). Grows with the
+## run: ~8 s at the start, ~25 s at five minutes, ~44 s at ten.
+func upgrade_gap() -> float:
+	return 6.0 + run_time * 0.064
 
 func add_score(points: int) -> void:
 	score += points * multiplier
@@ -169,26 +181,27 @@ func grant(id: String) -> void:
 
 # --- difficulty ramp --------------------------------------------------------
 ## Enemy HP multiplier. Grows with run time and with player level.
+## Enemy toughness (HP multiplier) shown as THREAT: +0.4 a minute plus a little per level.
 func threat() -> float:
-	return 1.0 + run_time / 120.0 * 0.45 + (level - 1) * 0.07
+	return 1.0 + run_time / 60.0 * 0.4 + (level - 1) * 0.06
 
-## Enemy speed multiplier, up to +60% over ten minutes.
+## Enemy speed multiplier, up to +70% over seven minutes.
 func enemy_speed_mult() -> float:
-	return 1.0 + minf(0.6, run_time / 600.0)
+	return 1.0 + minf(0.7, run_time / 600.0)
 
-## Damage enemies deal when they reach the battery, up to +80%.
+## Damage enemies deal when they reach the battery, up to +100% over ten minutes.
 func enemy_damage_mult() -> float:
-	return 1.0 + minf(0.8, run_time / 900.0)
+	return 1.0 + minf(1.0, run_time / 600.0)
 
-## Seconds between spawns: shorter over time and with level.
+## Seconds between spawns: shorter over time and with level, floor reached ~6 minutes in.
 func spawn_interval() -> float:
-	return clampf(2.4 - run_time / 60.0 * 0.2 - (level - 1) * 0.04, 0.4, 2.4)
+	return clampf(2.2 - run_time / 60.0 * 0.28 - (level - 1) * 0.03, 0.35, 2.2)
 
 ## Chance a spawn is an advanced: time, level and luck all raise it.
 func advanced_chance() -> float:
 	if run_time < 45.0:
 		return 0.0
-	return minf(0.3, 0.04 + 0.02 * luck + run_time / 1500.0 + (level - 1) * 0.004)
+	return minf(0.2, 0.04 + 0.02 * luck + run_time / 1200.0 + (level - 1) * 0.003)
 
 func evolution_available() -> String:
 	for wid in Items.EVOLUTIONS.keys():

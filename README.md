@@ -49,8 +49,13 @@ the directed energy beam once you own it. Missiles auto-launch when ready.
 - Max-level weapon + the right passive = evolution, granted by the next loot crate.
 - Gold / purple advanced units and UFO bosses drop a parachuted crate that spins a 3-reel slot
   machine: 1 reward, triple (3) or jackpot (5).
-- Difficulty ramps with run time and level: enemy HP (shown as THREAT in the HUD), speed,
-  contact damage, spawn rate and advanced-unit odds all climb.
+- Difficulty ramps with run time and level: enemy HP (shown as THREAT in the HUD, +0.4 a
+  minute), speed, contact damage, spawn rate and advanced-unit odds all climb.
+- Upgrades thin out as the run goes on: the XP curve outruns the kill rate, only one
+  level-up can wait at a time, and every upgrade screen is followed by a guaranteed stretch
+  of play (`Game.upgrade_gap()`: ~8 s early, ~25 s at five minutes, ~44 s at ten). A level-up
+  earned inside that stretch waits for it to end; a loot crate landing inside it is
+  salvaged for points and a 10% repair instead (the UFO's crate always pays out).
 - Level-up and loot screens freeze the world.
 - 3 lives per credit, continue countdown, combo multiplier scoring, persistent top-10
   high score table with initials entry, attract mode.
@@ -151,7 +156,9 @@ godot --headless --path . --export-release "Android" build/android/superciws.apk
 ```
 
 Debug launch flags (after `--`): `--autostart`, `--fast-forward=120`, `--autoaim`, `--touch`, `--mounts=1..3`,
-`--state=levelup|slot|scores|continue|nameentry|destroyed`, `--nocrt`, `--rotate=90|180|270`.
+`--state=levelup|slot|scores|continue|nameentry|destroyed`, `--nocrt`, `--rotate=90|180|270`,
+`--bot` (autoaim that also takes every card, crate and continue; logs upgrade pacing; run
+headless with `--fixed-fps 30` for a fast pacing test).
 
 ## Credits
 

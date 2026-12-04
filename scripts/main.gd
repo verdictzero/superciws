@@ -133,6 +133,9 @@ func _apply_debug_args() -> void:
 			_layout()
 		elif a == "--nocrt":
 			set_crt(false)
+		elif a == "--bot":
+			debug_autoaim = true
+			debug_bot = true
 		elif a == "--autoaim":
 			debug_autoaim = true
 		elif a == "--touch":
@@ -148,6 +151,8 @@ func _apply_debug_args() -> void:
 				"destroyed": _enter(State.DESTROYED)
 
 var debug_autoaim := false
+var debug_bot := false            # --bot: autoaim plus takes every card and crate (pacing tests)
+var last_upgrade_at := -999.0     # Game.run_time when the last upgrade screen opened
 
 # --- scene -----------------------------------------------------------------
 func _build_scene() -> void:
@@ -504,6 +509,8 @@ func _input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func btn1() -> bool:
+	if debug_bot and (state == State.LEVELUP or state == State.SLOT or state == State.CONTINUE):
+		return true
 	return Input.is_action_just_pressed("btn1") or touch_tap
 
 func btn1_held() -> bool:
@@ -542,6 +549,9 @@ func _enter(s: int) -> void:
 			if OS.has_feature("template"):
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		State.LEVELUP:
+			if debug_bot:
+				print("PACE t=%.0f LEVELUP lv=%d threat=%.2f" % [Game.run_time, Game.level, Game.threat()])
+			last_upgrade_at = Game.run_time
 			levelup_choices = Game.offer_choices(3)
 			levelup_cursor = 0
 			if levelup_choices.is_empty():
@@ -592,6 +602,7 @@ func start_run() -> void:
 	laser_locked = false
 	missile_timer = 0.0
 	pending_levelups = 0
+	last_upgrade_at = -999.0
 	rank = -1
 	invuln = 2.0
 	Sfx.play("coin")
@@ -742,6 +753,7 @@ func _update_playing(delta: float) -> void:
 				_launch_salvo()
 				missile_timer = Game.missile_cooldown
 
+	_try_level_up()
 	_spawn_director(delta)
 	threat = false
 	for e in get_tree().get_nodes_in_group("enemies"):
@@ -983,13 +995,31 @@ func player_hit(dmg: float, at: Vector3) -> void:
 
 func collect_xp(v: int) -> void:
 	Sfx.play("xp", -10.0, randf_range(0.95, 1.2))
-	if Game.add_xp(v):
-		pending_levelups += 1
-		if state == State.PLAYING:
-			_enter(State.LEVELUP)
+	if Game.add_xp(v, pending_levelups == 0):
+		pending_levelups = 1
+	_try_level_up()
+
+## Upgrade screens are paced: one waits until Game.upgrade_gap() seconds of play have
+## passed since the last one, so late runs are not a string of menus.
+func _upgrade_ready() -> bool:
+	return Game.run_time - last_upgrade_at >= Game.upgrade_gap()
+
+func _try_level_up() -> void:
+	if pending_levelups > 0 and state == State.PLAYING and _upgrade_ready():
+		_enter(State.LEVELUP)
 
 func open_crate(kind: String) -> void:
 	if state != State.PLAYING:
+		return
+	# the UFO's crate always pays out; others landing inside the gap are salvaged
+	if kind != "ufo" and not _upgrade_ready():
+		var pts := 500 * (2 if kind == "purple" else 1)
+		Game.add_score(pts)
+		Game.hp = minf(Game.max_hp, Game.hp + Game.max_hp * 0.1)
+		show_message("SALVAGED +%d" % pts, 1.5)
+		if debug_bot:
+			print("PACE t=%.0f SALVAGE %s" % [Game.run_time, kind])
+		Sfx.play("confirm", -6.0)
 		return
 	_start_slot(kind)
 
@@ -1028,11 +1058,8 @@ func _update_levelup() -> void:
 		Sfx.play("jackpot", -8.0, 1.6)
 		hud.take_burst(levelup_cursor)
 		flash = 0.35
-		pending_levelups = max(0, pending_levelups - 1)
-		if pending_levelups > 0:
-			_enter(State.LEVELUP)
-		else:
-			_enter(State.PLAYING)
+		pending_levelups = 0
+		_enter(State.PLAYING)
 
 # --- loot slot machine -----------------------------------------------------
 func _start_slot(kind: String) -> void:
@@ -1072,6 +1099,9 @@ func _start_slot(kind: String) -> void:
 	slot = {"kind": kind, "count": count, "rewards": rewards, "t": 0.0, "stops": [1.1, 1.9, 2.7], "symbols": symbols, "done": false, "tick": 0.0, "stopped": 0}
 	hud.reels_node.set_result(symbols, slot["stops"])
 	Sfx.play("crate")
+	last_upgrade_at = Game.run_time
+	if debug_bot:
+		print("PACE t=%.0f CRATE %s lv=%d" % [Game.run_time, kind, Game.level])
 	_enter(State.SLOT)
 
 func _update_slot(delta: float) -> void:
@@ -1102,10 +1132,7 @@ func _update_slot(delta: float) -> void:
 			else:
 				Sfx.play("confirm")
 	elif t > slot["stops"][2] + 0.8 and btn1():
-		if pending_levelups > 0:
-			_enter(State.LEVELUP)
-		else:
-			_enter(State.PLAYING)
+		_enter(State.PLAYING)   # a waiting level-up comes after the gap, not straight after
 
 # --- initials --------------------------------------------------------------
 func _update_name_entry() -> void:
